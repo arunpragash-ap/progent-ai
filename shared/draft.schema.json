@@ -1,0 +1,37 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["note","prescriptions","warnings"],
+  "properties":{
+    "note":{
+      "type":"object",
+      "additionalProperties":false,
+      "required":["history","findings","assessment","plan","followUp"],
+      "properties":{
+        "history":{"type":"string","description":"Exact current transcript excerpt for symptoms and encounter history, or empty."},
+        "findings":{"type":"string","description":"Exact current transcript excerpt for findings, or empty."},
+        "assessment":{"type":"string","description":"Exact current transcript excerpt for the doctor's assessment, or empty."},
+        "plan":{"type":"string","description":"Exact current transcript excerpt for the doctor's plan, or empty."},
+        "followUp":{"type":"string","description":"Exact current transcript excerpt for follow-up and timing, or empty."}
+      }
+    },
+    "prescriptions":{
+      "type":"array",
+      "items":{
+        "type":"object",
+        "additionalProperties":false,
+        "required":["medication","dose","route","frequency","duration","instructions","source"],
+        "properties":{
+          "medication":{"type":"string","description":"Name explicitly stated in the current transcript, otherwise empty."},
+          "dose":{"type":"string","description":"Exact dictated dose and unit, otherwise empty."},
+          "route":{"type":"string","description":"Explicit route, otherwise empty."},
+          "frequency":{"type":"string","description":"Explicit timing or frequency, otherwise empty."},
+          "duration":{"type":"string","description":"Explicit duration, otherwise empty."},
+          "instructions":{"type":"string","description":"Other instructions explicitly stated, otherwise empty."},
+          "source":{"type":"string","description":"Exact current transcript excerpt supporting this row."}
+        }
+      }
+    },
+    "warnings":{"type":"array","items":{"type":"string"}}
+  }
+}

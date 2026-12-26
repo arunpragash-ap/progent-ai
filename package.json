@@ -1,0 +1,32 @@
+{
+  "name": "rounds-opd-scribe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || >=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "node scripts/dev.mjs",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "node scripts/check.mjs && npm run typecheck",
+    "test": "node --test backend/*.test.mjs scripts/*.test.mjs",
+    "test:browser": "node scripts/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "react-is": "19.3.0",
+    "recharts": "3.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "playwright": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}

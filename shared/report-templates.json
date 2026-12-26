@@ -1,0 +1,58 @@
+[
+  {
+    "id":"vitals","label":"Vitals","version":1,
+    "fields":[
+      {"id":"systolic","label":"Systolic BP","type":"number","units":["mmHg"],"required":true},
+      {"id":"diastolic","label":"Diastolic BP","type":"number","units":["mmHg"],"required":true},
+      {"id":"pulse","label":"Pulse","type":"number","units":["bpm"],"required":false}
+    ]
+  },
+  {
+    "id":"renal","label":"Renal function and electrolytes","version":1,
+    "fields":[
+      {"id":"creatinine","label":"Serum creatinine","type":"number","units":["mg/dL","µmol/L"],"required":false},
+      {"id":"egfr","label":"eGFR","type":"number","units":["mL/min/1.73 m²"],"required":false},
+      {"id":"sodium","label":"Sodium","type":"number","units":["mmol/L"],"required":false},
+      {"id":"potassium","label":"Potassium","type":"number","units":["mmol/L"],"required":false}
+    ]
+  },
+  {
+    "id":"lipid","label":"Lipid profile","version":1,
+    "fields":[
+      {"id":"cholesterol","label":"Total cholesterol","type":"number","units":["mg/dL","mmol/L"],"required":false},
+      {"id":"ldl","label":"LDL cholesterol","type":"number","units":["mg/dL","mmol/L"],"required":false},
+      {"id":"hdl","label":"HDL cholesterol","type":"number","units":["mg/dL","mmol/L"],"required":false},
+      {"id":"triglycerides","label":"Triglycerides","type":"number","units":["mg/dL","mmol/L"],"required":false}
+    ]
+  },
+  {
+    "id":"glycemic","label":"Glucose monitoring","version":1,
+    "fields":[
+      {"id":"glucose","label":"Fasting plasma glucose","type":"number","units":["mg/dL","mmol/L"],"required":false},
+      {"id":"hba1c","label":"HbA1c","type":"number","units":["%","mmol/mol"],"required":false}
+    ]
+  },
+  {
+    "id":"urine","label":"Urine albumin","version":1,
+    "fields":[
+      {"id":"uacr","label":"Urine albumin-to-creatinine ratio","type":"number","units":["mg/g","mg/mmol"],"required":true}
+    ]
+  },
+  {
+    "id":"ecg","label":"ECG report","version":1,
+    "fields":[
+      {"id":"impression","label":"Signed impression","type":"text","units":[],"required":true},
+      {"id":"heart-rate","label":"Heart rate","type":"number","units":["bpm"],"required":false},
+      {"id":"pr","label":"PR interval","type":"number","units":["ms"],"required":false},
+      {"id":"qrs","label":"QRS duration","type":"number","units":["ms"],"required":false},
+      {"id":"qtc","label":"QTc interval","type":"number","units":["ms"],"required":false}
+    ]
+  },
+  {
+    "id":"echo","label":"Echocardiogram","version":1,
+    "fields":[
+      {"id":"impression","label":"Signed impression","type":"text","units":[],"required":true},
+      {"id":"lvef","label":"Reported LVEF","type":"number","units":["%"],"required":false,"min":0,"max":100}
+    ]
+  }
+]

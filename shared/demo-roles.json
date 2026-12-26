@@ -1,0 +1,6 @@
+[
+  {"role":"admin","label":"Admin","username":"admin.demo","password":"rounds-demo"},
+  {"role":"lab","label":"Lab Assistant","username":"lab.demo","password":"rounds-demo"},
+  {"role":"doctor","label":"Doctor","username":"doctor.demo","password":"rounds-demo"},
+  {"role":"developer","label":"Developer","username":"dev.demo","password":"rounds-demo"}
+]

@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+dist
+.local-data
+.env*
+.aws-sam
+coverage
+test-results
+docs
+infra
+.git-metadata

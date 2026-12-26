@@ -1,0 +1,51 @@
+# Rounds
+
+Rounds is a doctor scribe for adult hypertension follow-ups in an Indian general medicine OPD. Use fictional patient data only.
+
+## Run locally
+
+Requires Node.js 24 and npm.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open <http://127.0.0.1:4173>. Pick a demo role to fill its sign-in form. The local app stores workspace records and attachments in `.local-data`. Start a private browser session to get a separate workspace. Use `npm run dev` for automatic reload at <http://127.0.0.1:5173>.
+
+This managed workspace stores Git metadata in `.git-metadata`. Use `git --git-dir=.git-metadata status` to inspect it. A regular checkout uses standard Git commands.
+
+The local mode includes a sample recap and a typed-transcript path, deterministic draft generation, and persisted records. AWS mode adds microphone transcription and Bedrock drafting.
+
+## Try one follow-up
+
+1. Sign in as Admin. Open a seeded fictional patient or register one and create a visit.
+2. Switch to Lab Assistant in the same browser. Select the patient and visit and save a report. Attach a fictional PDF or image if needed.
+3. Switch to Doctor. Open the visit, review the result and existing history, and load the sample recap or paste your own. Generate a note and review any prescription items independently before saving.
+4. Switch to Developer. Find the transcript, draft, and review decision in the audit view.
+5. Open another visit for the same patient to see approved history and measurement trends.
+
+## Checks
+
+```sh
+npm run check
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+docker build -t rounds-opd .
+docker run --rm -p 127.0.0.1:4173:4173 rounds-opd
+```
+
+GitHub Actions runs static and type checks, tests, browser smoke, dependency audit, source and configuration scans, a container image build and a container scan.
+
+## AWS
+
+See [infrastructure](infra/) for account setup, deployment parameters and the live smoke procedure. The stack uses API Gateway, Lambda, DynamoDB, private S3 and CloudFront. Bedrock and Transcribe are configurable.
+
+## Design and decisions
+
+- [Architecture](docs/architecture.md) · [Sequence](docs/sequence.md) · [Class diagram](docs/class.md) · [Workflow](docs/flow.md)
+- [Report fields and range policy](docs/reports.md) · [Prompt and retrieval rules](docs/prompts.md) · [API](docs/api.md)
+- [Implementation tasks](docs/tasks/README.md) · [Validation record](docs/validation.md)
