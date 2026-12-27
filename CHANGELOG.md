@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 
+- Retired the Lambda deployment template and packaging script. ECS Express Mode is the deployment path for the demo.
 - Configured the legacy CloudFront distribution with a custom ACM certificate, TLS 1.2 minimum, and a WAF v2 web ACL.
 - Enabled customer-managed S3 encryption in both AWS templates and removed npm from the production container.
 - Upgraded Vite to the patched 7.3.8 release and made the CI container readiness check retry startup connection resets.
