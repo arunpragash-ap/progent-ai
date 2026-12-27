@@ -307,6 +307,32 @@ test('a prescription with an omitted dose retains the medication and spoken dire
   }])
 })
 
+test('the recorded recap maps clear orders despite fillers and a restarted name', async t => {
+  const {client} = await harness(t)
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const transcript = [
+    'I Yes Uh, this is, um, scheduled uh hypertension, uh, follow up, uh, the patient bought her a home blood pressure log. She previously took atenolol, but it was stopped. The patient reports mild dizziness when standing and an occasional late in the evening, she denies. Chest pain? And shortness of breath and fainting clinical blood pressure today is 140/90 plus today is 78',
+    "My assessment is hypertension follow-up with the elevated clinical blood pressure. The plan is to review your seven-day home blood pressure log. And the pending lab report, today's prescription, uh, prescribed amlodipine 5 mg by mouth once daily for 30 days, for today's prescription, prescribe uh lor. Losartan 25 mg by mouth, once daily for 30 days. Do not rest all a thinner. No.",
+  ].join('\n')
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`,{method:'POST',data:{transcript}})
+  assert.equal(status,201)
+  const {note,prescriptions,warnings,rawTranscript} = payload.draft
+  assert.deepEqual(prescriptions.map(item => [item.medication.toLowerCase(),item.dose,item.route,item.frequency,item.duration]),[
+    ['amlodipine','5 mg','oral','once daily','30 days'],
+    ['losartan','25 mg','oral','once daily','30 days'],
+  ])
+  assert.match(prescriptions[1].source,/prescribe uh lor\. Losartan 25 mg/)
+  assert.match(note.symptoms,/she denies\.\nChest pain\?/)
+  assert.match(note.findings,/140\/90 plus today is 78/)
+  assert.match(note.assessment,/hypertension follow-up with the elevated/)
+  assert.match(note.plan,/pending lab report/)
+  assert.equal(note.followUp,'')
+  assert.ok(warnings.some(warning => warning.includes('symptom wording')))
+  assert.equal(rawTranscript,transcript)
+})
+
 test('a refreshed same-visit draft replaces its pending version atomically', async t => {
   const {client} = await harness(t)
   const browser = client()

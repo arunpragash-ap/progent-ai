@@ -6,6 +6,7 @@
 - Show the draft note in an editable table and put each suggested medication in one editable row. Preserve the source excerpt and independent note and prescription decisions.
 - Separate symptoms, findings and history. Show captured medication values in the prescription table and provide an Add medication action for manual entry. Show Bedrock wording suggestions and retain the original transcript when a doctor chooses to redraft.
 - Draft automatically when a recording ends or a sample loads. Append additional recordings to the same transcript and carry clinician edits and manual medication rows into the refreshed draft.
+- Recognize fillers and a restarted drug name in a clear current prescription order. Keep unclear symptom and vital-sign wording available for clinician review.
 - Keep the editable note and prescription draft directly below the transcript in a 60/40 desktop grid alongside patient history and results.
 - Generate a bullet history briefing on visit open. Retrieve source IDs within the active patient and workspace. Display trusted source values and dated citation links that open the original entry.
 - Preview source report images from the doctor view. Include original fictional lipid, renal, and ECG written-report images in the seed cases.

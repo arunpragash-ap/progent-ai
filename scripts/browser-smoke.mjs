@@ -12,7 +12,7 @@ import {createLocalAdapters} from '../backend/local.mjs'
 const directory = await mkdtemp(join(tmpdir(), 'rounds-browser-'))
 const inProcess = process.env.ROUNDS_IN_PROCESS === '1'
 const recap = 'The fictional patient brought a home blood pressure log. No chest pain. Blood pressure today is 140 over 90. My assessment is hypertension follow-up. The plan is to review the log at the next visit. For today’s prescription, prescribe Demo medication A five milligrams oral once daily for fourteen days.'
-const secondClip = 'The patient reports mild dizziness. Pulse today is 78. For today’s prescription, prescribe Demo medication B ten milligrams oral once daily for fourteen days. The plan is to bring the home log. Follow up in four weeks.'
+const secondClip = 'The patient reports mild dizziness. Pulse today is 78. For today’s prescription, prescribe uh dem. Demo medication B ten milligrams oral once daily for fourteen days. The plan is to bring the home log. Follow up in four weeks.'
 let base = process.env.ROUNDS_BROWSER_URL
 let instance
 let browser

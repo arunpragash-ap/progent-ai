@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 
+- Improved draft extraction for spoken prescription fillers and restarted medication names while preserving unclear symptom wording for review.
 - Set the transcript and patient history columns to a 60/40 split. Prescription rows show the captured values, with manual rows added only on request.
 - Moved the editable visit note and prescription draft directly below the transcript in the doctor workspace's left column.
 - Populate the visit fields and prescription table automatically after recording or loading the sample. Appending a recording updates the draft and preserves clinician edits and manual medication rows.

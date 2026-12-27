@@ -9,11 +9,11 @@ const spokenSections = [
   ['followUp', /^(?:follow[ -]up|return|recheck)\s/i],
   ['assessment', /^(?:(?:my|the) assessment is|impression is)\b/i],
   ['plan', /^(?:(?:my|the) plan is|do not (?:start|restart))\b/i],
-  ['findings', /^(?:(?:her|his|their) )?(?:clinic |today(?:'s|’s)? )?(?:blood pressure|bp\b|pulse|heart rate|temperature|on (?:exam|examination)\b)/i],
+  ['findings', /^(?:(?:her|his|their) )?(?:clinic(?:al)? |today(?:'s|’s)? )?(?:blood pressure|bp\b|pulse|heart rate|temperature|on (?:exam|examination)\b)/i],
   ['history', /^(?:the patient|patient|she|he|they) (?:reports? taking|takes?|previously took|is taking)\b/i],
-  ['symptoms', /^(?:no\s+(?:chest pain|dizziness|breathlessness|headache)\b|(?:the patient|patient|she|he|they) (?:reports?|den(?:y|ies)|complains? of|feels?)\b)/i],
+  ['symptoms', /^(?:(?:(?:no|and)\s+)?(?:chest pain|shortness of breath|dizziness|breathlessness|headache|fainting)\b|(?:the patient|patient|she|he|they) (?:reports?|den(?:y|ies)|complains? of|feels?)\b)/i],
 ]
-const spokenTransitions = /(?:^|[\s,;])((?:(?:the patient|patient|she|he|they) (?:reports?|denies|complains? of|previously took|takes?|is taking)|(?:(?:her|his|their) )?(?:(?:clinic|today(?:['’]s)?) )?(?:blood pressure|bp|pulse|heart rate|temperature) (?:today|was|is)|on (?:exam|examination)|no (?:chest pain|dizziness|breathlessness|headache)|(?:(?:my|the) assessment is|impression is)|(?:my|the) plan is|(?:for )?today(?:['’]s|s) prescription|do not (?:start|restart)|(?:follow[ -]up|return|recheck) (?:in|on|after|with)))\b/gi
+const spokenTransitions = /(?:^|[\s,;])((?:(?:the patient|patient|she|he|they) (?:reports?|denies|complains? of|previously took|takes?|is taking)|(?:(?:her|his|their) )?(?:(?:clinic(?:al)?|today(?:['’]s)?) )?(?:blood pressure|bp|pulse|heart rate|temperature) (?:today|was|is)|on (?:exam|examination)|no (?:chest pain|dizziness|breathlessness|headache)|(?:(?:my|the) assessment is|impression is)|(?:my|the) plan is|(?:for )?today(?:['’]s|s) prescription|do not (?:start|restart)|(?:follow[ -]up|return|recheck) (?:in|on|after)))\b/gi
 const units = new Map([
   ['mg', 'mg'], ['milligram', 'mg'], ['milligrams', 'mg'], ['mcg', 'mcg'], ['microgram', 'mcg'],
   ['micrograms', 'mcg'], ['g', 'g'], ['gram', 'g'], ['grams', 'g'], ['ml', 'mL'],
@@ -34,9 +34,10 @@ const routePattern = /\b(?:by mouth|oral|orally|intranasal|topical)\b/i
 const frequencyPattern = /\b(?:once daily|twice daily|once a day|twice a day|once per day|twice per day|every day|every morning|every night|daily|at bedtime)\b/i
 const trailingQuantity = new RegExp(`\\b${quantity}\\s*$`, 'i')
 const medicationName = /^[\p{L}][\p{L}\d'’+-]*(?:[ -][\p{L}\d'’+-]+){0,5}$/u
-const todayOrder = /^(?:for\s+)?today(?:['’]s|s) prescription\b\s*[:,]?\s*(?:please\s+)?(?:prescribe\b[:\s]+)?(.*)$/i
+const todayOrder = /^(?:for\s+)?today(?:['’]s|s) prescription\b\s*[:,]?\s*(.*)$/i
 const orderLead = /^(?:please\s+)?(?:prescribe\b[:\s]+|prescription\s*:\s*|rx\s*:\s*|medication\s*:\s*)(.*)$/i
-const uncertainty = /\b(?:or|maybe|possibly|unclear|unconfirmed|not|never|if|unless|except|consider|hold|don't|previously|used to|as needed|prn)\b/i
+const leadingFillers = /^(?:(?:uh|um|erm|please)[,\s]+)+/i
+const uncertainty = /\b(?:or|maybe|possibly|unclear|unconfirmed|not|never|if|unless|except|consider|hold|don't|previously|used to|stopped|discontinue[ds]?|as needed|prn)\b/i
 
 function numericValue(value) {
   if (/^\d/.test(value)) return value
@@ -70,6 +71,22 @@ function prescriptionClauses(text) {
   return clauses.length > 1 && clauses.every(clause => dosePattern.test(clause) && !uncertainty.test(clause)) ? clauses : [text]
 }
 
+function spokenOrder(line) {
+  const today = line.match(todayOrder)
+  const instruction = today?.[1] ?? line.match(orderLead)?.[1]
+  if (instruction === undefined) return undefined
+  const withoutFillers = instruction.replace(leadingFillers,'')
+  return today ? withoutFillers.replace(/^prescribed?\b[:,\s]+/i,'').replace(leadingFillers,'') : withoutFillers
+}
+
+function restartedOrder(text, line, nextLine) {
+  const fragment = text.match(/^([a-z]{2,4})[.!]?$/i)?.[1]
+  if (!fragment || !nextLine || !/\b(?:uh|um|erm)\b/i.test(line)) return undefined
+  const recovered = prescriptionFrom(nextLine,`${line} ${nextLine}`.slice(0,800))
+  const sameOpening = recovered.medication.toLowerCase().startsWith(fragment.slice(0,2).toLowerCase())
+  if (sameOpening && recovered.dose && recovered.route && recovered.frequency) return recovered
+}
+
 function spokenLines(transcript) {
   return transcript.split(/\n+|(?<=[.!?])\s+/).flatMap(sentence => {
     if (/^[a-z -]+:\s+/i.test(sentence)) return [sentence]
@@ -87,12 +104,20 @@ export function localDraft(transcript) {
   const note = Object.fromEntries(noteFields.map(field => [field, '']))
   const prescriptions = []
   const warnings = new Set()
-  for (const raw of spokenLines(transcript)) {
-    const line = raw.trim()
-    if (!line) continue
-    const order = line.match(todayOrder) ?? line.match(orderLead)
-    if (order) {
-      for (const clause of prescriptionClauses(order[1])) {
+  const lines = spokenLines(transcript).map(line => line.trim()).filter(Boolean)
+  let previousField
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
+    const order = spokenOrder(line)
+    if (order !== undefined) {
+      previousField = undefined
+      const restarted = restartedOrder(order,line,lines[index + 1])
+      if (restarted) {
+        prescriptions.push(restarted)
+        index++
+        continue
+      }
+      for (const clause of prescriptionClauses(order)) {
         const item = prescriptionFrom(clause, line.slice(0, 800))
         if (!item.medication || !item.dose || !item.route || !item.frequency) warnings.add('Some prescription details could not be captured. Check the transcript before approval.')
         prescriptions.push(item)
@@ -102,9 +127,14 @@ export function localDraft(transcript) {
     const labeled = line.match(/^([a-z -]+):\s*(.+)$/i)
     const section = sectionAliases.get(labeled?.[1].toLowerCase())
     const inferred = spokenSections.find(([, pattern]) => pattern.test(line))?.[0]
-    const field = section ?? inferred ?? 'history'
+    const continuation = previousField === 'plan' && /^and\s/i.test(line)
+    const field = section ?? inferred ?? (continuation ? 'plan' : 'history')
     const value = section ? labeled[2] : line
+    if (field === 'symptoms' && /(?:\?|\bdenies\.?)$/i.test(value)) {
+      warnings.add('Check the symptom wording against the recording before approval.')
+    }
     note[field] = [note[field], value].filter(Boolean).join('\n')
+    previousField = field
   }
 
   if (Object.values(note).some(value => value.length > 1_600)) warnings.add('Long note sections were shortened. The full transcript is available for review.')
