@@ -26,6 +26,14 @@ const briefSchema = {
   },
 }
 
+async function sdkSpeechClient(region) {
+  const { TranscribeStreamingClient, StartStreamTranscriptionCommand } = await import('@aws-sdk/client-transcribe-streaming')
+  const client = new TranscribeStreamingClient({ region, maxAttempts: 1 })
+  return {
+    stream: (input) => client.send(new StartStreamTranscriptionCommand(input), { abortSignal: AbortSignal.timeout(24_000) }),
+  }
+}
+
 async function sdkClients(settings) {
   const { DynamoDBClient, GetItemCommand, PutItemCommand } = await import('@aws-sdk/client-dynamodb')
   const dynamoClient = new DynamoDBClient({ region: settings.region })
@@ -53,13 +61,7 @@ async function sdkClients(settings) {
     }
   }
 
-  if (settings.language) {
-    const { TranscribeStreamingClient, StartStreamTranscriptionCommand } = await import('@aws-sdk/client-transcribe-streaming')
-    const transcribeClient = new TranscribeStreamingClient({ region: settings.speechRegion, maxAttempts: 1 })
-    clients.transcribe = {
-      stream: (input) => transcribeClient.send(new StartStreamTranscriptionCommand(input), { abortSignal: AbortSignal.timeout(24_000) }),
-    }
-  }
+  if (settings.language) clients.transcribe = await sdkSpeechClient(settings.speechRegion)
 
   return clients
 }
@@ -241,6 +243,11 @@ function createSpeechProvider(speech, language) {
       return { transcript }
     },
   }
+}
+
+export async function createAwsSpeechProvider(env, speech) {
+  const region = env.TRANSCRIBE_REGION || env.AWS_REGION || env.AWS_DEFAULT_REGION
+  return createSpeechProvider(speech ?? await sdkSpeechClient(region), env.TRANSCRIBE_LANGUAGE ?? 'en-IN')
 }
 
 function createAttachmentProviders(s3, bucket) {

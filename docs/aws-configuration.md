@@ -66,6 +66,18 @@ aws bedrock-runtime converse \
 
 This checks the configured profile. The deployed smoke test checks the separate ECS task role. [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/foundation-models-reference.html) · [AWS CLI Converse reference](https://docs.aws.amazon.com/cli/latest/reference/bedrock-runtime/converse.html)
 
+### Test the microphone locally
+
+With a built frontend, install the Transcribe SDK for this checkout and start the preview with the AWS profile allowed to call `transcribe:StartStreamTranscription`. The command opens a separate demo workspace on disk so it can run alongside an existing preview on port 4173.
+
+```sh
+npm install --no-save --package-lock=false @aws-sdk/client-transcribe-streaming@3.1192.0
+PORT=4174 DATA_DIR=.local-data/voice-preview AWS_PROFILE=default \
+  TRANSCRIBE_REGION=ap-south-1 SPEECH_PROVIDER=aws-transcribe npm start
+```
+
+Open <http://127.0.0.1:4174>, sign in as Doctor, open a visit, and grant microphone access when starting a fictional recap. The Chrome or Brave desktop browser can access the microphone on loopback. Use HTTPS for a hosted link. [AWS SDK login credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-login-credentials.html)
+
 ## 3. Create the NVIDIA key for report images
 
 If you already have keys exported in your shell or in the ignored `.env`, run `npm run check:nvidia` from the project root. It sends the bundled fictional lipid report to the NVIDIA-hosted model and reports each variable name, HTTP status, and whether the expected field was extracted. Use a passing key for the `apiKey` secret. If NVIDIA returns HTTP 503, the key's status is unverified. You can deploy with `ImageExtractionProvider=mock` and retest later. The checker keeps key values and model responses out of its output.

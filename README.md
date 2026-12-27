@@ -18,7 +18,7 @@ This managed workspace stores Git metadata in `.git-metadata`. Use `git --git-di
 
 The doctor workspace includes fictional report images, dated source citations, inline visit history, and editable draft tables. The Lab Assistant can try mock extraction on a seeded report. Set the NVIDIA extraction mode in `.env` to read supported image uploads with the configured model.
 
-The local mode includes a sample recap and a typed-transcript path, deterministic draft generation, and persisted records. AWS mode adds microphone transcription and Bedrock drafting.
+The local mode includes a sample recap and a typed-transcript path, deterministic draft generation, and persisted records. To record a fictional recap locally, enable [Amazon Transcribe with your AWS CLI profile](docs/aws-configuration.md#test-the-microphone-locally).
 
 ## Try one follow-up
 
