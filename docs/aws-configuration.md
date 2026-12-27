@@ -6,7 +6,7 @@
 |---|---|---|
 | AWS CLI session | You, while provisioning the hosted service | An AWS CLI profile on your machine |
 | AWS execution credentials | The backend when it calls AWS services | The ECS task role created by CloudFormation. Fargate supplies temporary credentials to the SDK. |
-| GitHub package pull token | ECS, when it starts a task from the private image | The `rounds/ghcr` secret in AWS Secrets Manager |
+| GitHub package pull token | ECS, if the container package is private | The `rounds/ghcr` secret in AWS Secrets Manager |
 | NVIDIA API key | The backend when it extracts fields from report images | `NVIDIA_API_KEY` in your local ignored `.env`, or a JSON secret in AWS Secrets Manager for the deployment |
 | Demo role username and password | Reviewers signing into Rounds | The sign-in form fills these in for the fictional workspace |
 

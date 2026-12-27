@@ -6,23 +6,27 @@ The default [CloudFormation template](template.yaml) runs the frontend and API o
 
 The [GitHub Actions workflow](../.github/workflows/ci.yml) builds, smoke-tests, and scans the image on GitHub. On `main`, the publish job pushes that tested image to `ghcr.io/<owner>/<repo>` using GitHub Actions' built-in token. You can also run the workflow manually on `main`. [GitHub image publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
 
-Push `main` to your GitHub repository. If you have no repository yet, create one as private. This checkout uses `.git-metadata` for its local Git metadata, so from the project root you can run:
+Push `main` to your GitHub repository. This checkout uses `.git-metadata` for local Git metadata. If `origin` is already configured, confirm it points to your intended GitHub account and run the following commands from the project root:
 
 ```bash
 gh auth setup-git
-GIT_DIR="$PWD/.git-metadata" GIT_WORK_TREE="$PWD" \
-  gh repo create progent-ai --private --source=. --remote=origin --push
+git --git-dir=.git-metadata remote get-url origin
+git --git-dir=.git-metadata push -u origin main
 ```
 
-For an existing repository, set `origin` to its URL if needed and push with `git --git-dir=.git-metadata push -u origin main`. An ordinary clone uses `git push -u origin main`. When the workflow succeeds, open its **Summary** and copy the full **ECS image** reference ending in `@sha256:…`. The workflow summary reports the exact image ECS will run. [GitHub CLI repository creation](https://cli.github.com/manual/gh_repo_create)
+For a fresh checkout, set `origin` to the repository URL before pushing. An ordinary clone uses `git push -u origin main`. When the workflow succeeds, open its **Summary** and copy the full **ECS image** reference ending in `@sha256:…`. The workflow summary reports the exact image ECS will run.
 
-## Give ECS access to the private image
+## Give ECS access to the image
+
+For a public deployment, open the container package in GitHub and set **Package settings → Change visibility → Public** after the first publish. Package visibility is separate from repository visibility. Use `rounds_registry_secret_arn=''` with the published image digest for an unauthenticated ECS pull. [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
+
+### Private registry option
 
 Create a GitHub **personal access token (classic)** with `read:packages` for a GitHub user with read access to the package. If the organization requires SSO, authorize that token for the organization. Keep it valid through the review week so ECS can pull the image again when it replaces a task. [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 In AWS Secrets Manager in the stack Region, create an **Other type of secret** named `rounds/ghcr` with keys `username` and `password`. Use your GitHub login for `username` and the token for `password`. Copy the secret ARN into `rounds_registry_secret_arn`. ECS uses it to pull the image. The application receives its own task credentials separately. [ECS private registry credentials](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/private-auth.html)
 
-For a public image or an image already published to private ECR, set `rounds_registry_secret_arn=''` and use that image's digest URI. [ECS Express image configuration](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ExpressGatewayContainer.html)
+For an image already published to private ECR, leave `rounds_registry_secret_arn` empty and use that image's digest URI. ECS uses its task execution role to pull from ECR. [ECS Express image configuration](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ExpressGatewayContainer.html)
 
 ## Deploy the stack
 
@@ -33,7 +37,7 @@ rounds_profile=default
 rounds_region=ap-south-1
 rounds_stack=rounds-opd-always-on
 rounds_image='PASTE_ECS_IMAGE_REFERENCE_FROM_GITHUB'
-rounds_registry_secret_arn='PASTE_AWS_GHCR_SECRET_ARN'
+rounds_registry_secret_arn=''  # Set a Secrets Manager ARN only for a private GHCR package.
 rounds_provider_options=(ImageExtractionProvider=mock)
 
 aws cloudformation deploy --profile "$rounds_profile" --region "$rounds_region" \
