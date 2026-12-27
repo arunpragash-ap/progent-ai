@@ -159,7 +159,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 .tabs { display: flex; gap: .4rem; overflow: auto; border-bottom: 1px solid #cfdce3; }
 .tabs button { background: none; padding: .55rem .8rem; min-height: 39px; white-space: nowrap; border: 0; border-bottom: 3px solid transparent; color: var(--subtle); font-weight: 650; font-size: .84rem; }
 .tabs button.active { color: var(--teal-dark); border-color: var(--teal); }
-.doctor-grid { min-width: 0; display: grid; grid-template-columns: minmax(0,.88fr) minmax(0,1.12fr); gap: .85rem; align-items: start; }
+.doctor-grid { display: grid; grid-template-columns: minmax(0,2.4fr) minmax(16rem,1fr); gap: .55rem; align-items: start; }
 .report-list,.timeline,.prescription-drafts,.trace-fields { display: grid; gap: .6rem; }
 .report-card,.note-record { border: 1px solid var(--line); border-radius: 8px; padding: .6rem; min-width: 0; scroll-margin: 1rem; }
 .report-card header,.note-record header { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .4rem; }
@@ -215,7 +215,6 @@ label .badge { margin-left: .13rem; }
 
 @media (max-width: 1080px) {
   .doctor-grid { grid-template-columns: minmax(0,1fr); }
-  .doctor-grid > :last-child { grid-row: 1; }
 }
 @media (max-width: 790px) {
   .login-shell { grid-template-columns: minmax(0,1fr); }
@@ -259,9 +258,9 @@ label .badge { margin-left: .13rem; }
 .recording-slot:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .22rem; margin-top: .24rem; padding: .23rem .45rem; background: #ecf7f4; border: 1px solid #cce6df; border-radius: 7px; }
 .recording-slot .voice-controls { margin: 0; gap: .3rem; }
 .recording-slot .history-toggle { margin-left: auto; }
-.doctor-workspace .doctor-grid { gap: .55rem; grid-template-columns: minmax(0,1.08fr) minmax(0,1fr); }
 .doctor-workspace .panel { padding: .67rem .72rem; }
 .doctor-workspace .panel-heading { margin-bottom: .4rem; }
+.patient-summary .panel-heading { flex-wrap: wrap; gap: .35rem; }
 .doctor-workspace .report-list { gap: .35rem; }
 .compact-reports { grid-template-columns: repeat(auto-fit,minmax(min(100%,225px),1fr)); align-items: start; }
 .doctor-workspace .report-card,.doctor-workspace .note-record { padding: .43rem .52rem; }
@@ -275,7 +274,6 @@ label .badge { margin-left: .13rem; }
 .citation { display: inline; padding: .04rem .23rem; border: 1px solid #c7e1da; border-radius: 4px; background: #edf8f4; color: #075e55; font-size: .69rem; font-weight: 700; }
 .summary-line { display: flex; gap: .45rem; flex-wrap: wrap; align-items: baseline; font-size: .8rem; }
 .summary-line span { color: var(--subtle); font-size: .75rem; }
-.review-slot:empty { display: none; }
 .table-scroll { overflow-x: auto; max-width: 100%; }
 .data-table { border-spacing: 0; }
 .data-table :is(th,td) { padding: .29rem .32rem; }
@@ -299,7 +297,7 @@ label .badge { margin-left: .13rem; }
 .review-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .48rem; margin-top: .45rem; }
 .review-actions label { font-size: .76rem; }
 .review-actions select { min-height: 33px; padding: .25rem .4rem; font-size: .79rem; }
-#inline-visit-history,#scribe,.review-slot,[id^="source-"] { scroll-margin-top: 138px; }
+#inline-visit-history,#scribe,[id^="source-"] { scroll-margin-top: 138px; }
 .image-dialog { border: 1px solid var(--line); border-radius: 11px; padding: .75rem; width: min(93vw, 850px); max-height: 92vh; color: var(--ink); }
 .image-dialog::backdrop { background: #102b3b94; }
 .image-dialog header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .48rem; }
@@ -309,7 +307,6 @@ label .badge { margin-left: .13rem; }
 .source-entry .compact-actions { justify-content: flex-start; }
 .extraction-confirmation { display: flex; align-items: center; gap: .45rem; font-size: .8rem; }
 .extraction-confirmation input { width: auto; min-height: auto; margin: 0; }
-@media (max-width: 900px) { .doctor-workspace .doctor-grid { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 480px) {
   .doctor-sticky .patient-banner { gap: .32rem; }
   .doctor-sticky .patient-banner-actions { gap: .22rem; }

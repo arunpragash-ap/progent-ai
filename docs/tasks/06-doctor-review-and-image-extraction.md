@@ -6,6 +6,7 @@
 - Show the draft note in an editable table and put each suggested medication in one editable row. Preserve the source excerpt and independent note and prescription decisions.
 - Separate symptoms, findings and history. Accept explicit prescriptions spoken in natural sentences, and expose a blank medication row for manual entry when no prescription is captured. Show Bedrock wording suggestions and retain the original transcript when a doctor chooses to redraft.
 - Draft automatically when a recording ends or a sample loads. Append additional recordings to the same transcript and carry clinician edits and manual medication rows into the refreshed draft.
+- Keep the editable note and prescription draft directly below the transcript, with patient history and results beside them on desktop.
 - Generate a bullet history briefing on visit open. Retrieve source IDs within the active patient and workspace. Display trusted source values and dated citation links that open the original entry.
 - Preview source report images from the doctor view. Include original fictional lipid, renal, and ECG written-report images in the seed cases.
 - Let the lab assistant select a report template, choose a PNG, JPEG, or WebP, extract visible observations through NVIDIA NIM, check the image, and save corrections. Keep manual report entry available.

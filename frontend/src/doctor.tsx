@@ -81,7 +81,7 @@ function StructuredReview({review,busy,stale,saving,error,onEdit,onCorrect,onRev
       <div className="table-scroll">
         <table className="data-table edit-prescription-table">
           <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}
-            <th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <th scope="col">Source</th><th scope="col" aria-label="Actions"/></tr></thead>
           <tbody>{medications.map(({id,fields:item,generated},index) => <tr key={id}>
             {Object.entries(prescriptionLabels).map(([key,label]) => {
               const field = key as keyof typeof prescriptionLabels
@@ -118,8 +118,8 @@ function StructuredReview({review,busy,stale,saving,error,onEdit,onCorrect,onRev
   </form>
 }
 
-function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
-  config: Config; visit: Visit; onApproved: () => void; toolbarSlot: HTMLDivElement | null; reviewSlot: HTMLDivElement | null
+function Scribe({config,visit,onApproved,toolbarSlot}: {
+  config: Config; visit: Visit; onApproved: () => void; toolbarSlot: HTMLDivElement | null
 }) {
   const [transcript,setTranscript] = useState('')
   const [rawTranscript,setRawTranscript] = useState('')
@@ -136,7 +136,6 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
   const voiceConfigured = /^(aws|aws[- ]transcribe|transcribe|amazon[- ]transcribe)$/i.test(config.speechProvider)
   const voiceUsable = voiceConfigured && audioSupported()
   const maxSeconds = recordingLimit(config.limits.audioBytes)
-  const reviewReady = !!review
   const stale = !!review && review.draft.transcript !== transcript.trim()
 
   useEffect(() => {
@@ -147,10 +146,6 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
       window.clearInterval(timer.current)
     }
   },[])
-
-  useEffect(() => {
-    if (reviewReady && reviewSlot) reviewSlot.scrollIntoView({behavior:'smooth',block:'start'})
-  },[reviewReady,reviewSlot])
 
   async function prepareDraft(original: string, current: string) {
     const normalizedOriginal = original.trim()
@@ -269,7 +264,7 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
       {rawTranscript && rawTranscript !== transcript && <details className="disclosure"><summary>Original transcript</summary><p className="transcript-text">{rawTranscript}</p></details>}
       <Status error={error} success={completed}/>
     </Panel>
-    {editor && (reviewSlot ? createPortal(editor,reviewSlot) : editor)}
+    {editor}
   </div>
 }
 
@@ -279,7 +274,6 @@ export function DoctorWorkspace({config,detail,visit,onApproved,toolbarSlot,onSe
   const [history,setHistory] = useState(false)
   const [brief,setBrief] = useState<Brief>()
   const [sourceId,setSourceId] = useState('')
-  const [reviewSlot,setReviewSlot] = useState<HTMLDivElement|null>(null)
   const status = useDialogStatus()
   const visitReports = detail.reports.filter(item => item.visitId === visit.id)
   const visits = sortVisits(detail.visits)
@@ -325,8 +319,9 @@ export function DoctorWorkspace({config,detail,visit,onApproved,toolbarSlot,onSe
 
   return <div className="doctor-workspace stack">
     <div className="doctor-grid">
+      <Scribe config={config} visit={visit} onApproved={onApproved} toolbarSlot={toolbarSlot}/>
       <div className="stack">
-        <Panel title="Patient history summary" action={<div className="button-row compact-actions">
+        <Panel title="Patient history summary" className="patient-summary" action={<div className="button-row compact-actions">
           {brief && <Badge tone="info">{brief.provider === 'bedrock' ? 'AI-selected sources' : brief.provider}</Badge>}
           <button className="button compact subtle" type="button" disabled={status.busy} onClick={() => void makeBrief()}>
             {status.busy ? 'Loading…' : brief ? 'Refresh summary' : 'Generate summary'}
@@ -345,9 +340,6 @@ export function DoctorWorkspace({config,detail,visit,onApproved,toolbarSlot,onSe
         <Panel title="Current results" action={<Badge>{displayDate(visit.date)}</Badge>}>
           <ReportCards reports={visitReports} templates={config.templates} attachments={detail.attachments} compact/>
         </Panel>
-      </div>
-      <div className="stack">
-        <Scribe config={config} visit={visit} onApproved={onApproved} toolbarSlot={toolbarSlot} reviewSlot={reviewSlot}/>
         {(lastNote || previousPrescriptionVisit) && <Panel title="Previous visit">
           {lastNote && <div className="summary-line">
             <strong>Last approved note</strong><span>{displayDate(lastNote.date)}</span>
@@ -360,7 +352,6 @@ export function DoctorWorkspace({config,detail,visit,onApproved,toolbarSlot,onSe
         </Panel>}
       </div>
     </div>
-    <div className="review-slot" ref={setReviewSlot}/>
     {toolbarSlot ? createPortal(historyToggle,toolbarSlot) : historyToggle}
     {history && <div id="inline-visit-history" className="stack">
       <Panel title="Visit history">
