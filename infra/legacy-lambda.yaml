@@ -118,6 +118,30 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
+  BucketEncryptionKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Rounds report and website bucket encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableAccountIAM
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: kms:Decrypt
+            Resource: '*'
+            Condition:
+              StringLike:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*'
+
   AttachmentBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -132,7 +156,9 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
+              SSEAlgorithm: 'aws:kms'
+              KMSMasterKeyID: !GetAtt BucketEncryptionKey.Arn
+            BucketKeyEnabled: true
       LifecycleConfiguration:
         Rules:
           - Id: ExpireDemoReports
@@ -172,7 +198,9 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
+              SSEAlgorithm: 'aws:kms'
+              KMSMasterKeyID: !GetAtt BucketEncryptionKey.Arn
+            BucketKeyEnabled: true
 
   Api:
     Type: AWS::Serverless::HttpApi
@@ -230,6 +258,13 @@ Resources:
               Effect: Allow
               Action: ['s3:GetObject', 's3:PutObject']
               Resource: !Sub '${AttachmentBucket.Arn}/reports/*'
+            - Sid: ReportEncryption
+              Effect: Allow
+              Action: ['kms:Decrypt', 'kms:GenerateDataKey']
+              Resource: !GetAtt BucketEncryptionKey.Arn
+              Condition:
+                StringEquals:
+                  kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
         - !If
           - UseBedrock
           - Statement:

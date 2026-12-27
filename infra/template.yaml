@@ -36,6 +36,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional private report bucket in this account and Region.
+  ExistingAttachmentKmsKeyArn:
+    Type: String
+    Default: ''
+    Description: Optional customer-managed KMS key ARN used by the existing report bucket.
   DemoAiProvider:
     Type: String
     Default: bedrock
@@ -152,6 +156,9 @@ Conditions:
   UseCustomSubnets: !Not [!Equals [!Join ['', !Ref PublicSubnetIds], '']]
   CreateWorkspaceTable: !Equals [!Ref ExistingWorkspaceTable, '']
   CreateAttachmentBucket: !Equals [!Ref ExistingAttachmentBucket, '']
+  UseAttachmentKms: !Or
+    - !Condition CreateAttachmentBucket
+    - !Not [!Equals [!Ref ExistingAttachmentKmsKeyArn, '']]
 
 Resources:
   WorkspaceTable:
@@ -171,6 +178,22 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
+  AttachmentKey:
+    Type: AWS::KMS::Key
+    Condition: CreateAttachmentBucket
+    Properties:
+      Description: Rounds report attachment encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableAccountIAM
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+
   AttachmentBucket:
     Type: AWS::S3::Bucket
     Condition: CreateAttachmentBucket
@@ -186,7 +209,9 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
+              SSEAlgorithm: 'aws:kms'
+              KMSMasterKeyID: !GetAtt AttachmentKey.Arn
+            BucketKeyEnabled: true
       LifecycleConfiguration:
         Rules:
           - Id: ExpireDemoReports
@@ -313,6 +338,19 @@ Resources:
                   - CreateAttachmentBucket
                   - !Sub '${AttachmentBucket.Arn}/reports/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${ExistingAttachmentBucket}/reports/*'
+              - !If
+                - UseAttachmentKms
+                - Sid: ReportEncryption
+                  Effect: Allow
+                  Action: ['kms:Decrypt', 'kms:GenerateDataKey']
+                  Resource: !If
+                    - CreateAttachmentBucket
+                    - !GetAtt AttachmentKey.Arn
+                    - !Ref ExistingAttachmentKmsKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+                - !Ref AWS::NoValue
               - !If
                 - UseBedrock
                 - Sid: InvokeConfiguredModel

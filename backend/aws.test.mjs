@@ -158,14 +158,14 @@ test('Transcribe sends short PCM frames and only includes final segments', async
   assert.deepEqual(await providers.transcribe({ pcm: Buffer.alloc(6412) }), { transcript: 'First. Second.' })
 })
 
-test('private S3 adapter stores and retrieves only the scoped report object key', async () => {
+test('private S3 adapter scopes report keys and inherits bucket encryption', async () => {
   const bytes = Buffer.from('%PDF-fixture')
   const s3 = {
     async put(input) {
       assert.equal(input.Bucket, 'demo-files')
       assert.equal(input.Key, 'reports/workspace/document')
       assert.equal(input.ContentType, 'application/pdf')
-      assert.equal(input.ServerSideEncryption, 'AES256')
+      assert.equal(input.ServerSideEncryption, undefined)
       assert.equal(input.Body, bytes)
     },
     async get(input) {

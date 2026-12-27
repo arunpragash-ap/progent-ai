@@ -56,6 +56,7 @@ aws cloudformation deploy --profile "$rounds_profile" --region "$rounds_region" 
 | `DemoSpeechProvider`, `TranscribeRegion`, `TranscribeLanguage` | Use `aws-transcribe` and `en-IN`, or choose `paste`. |
 | `ImageExtractionProvider`, `NvidiaSecretArn`, `NvidiaKmsKeyArn` | Select image extraction and its optional server secret and encryption key. |
 | `ExistingWorkspaceTable`, `ExistingAttachmentBucket` | Reuse compatible data resources in the same account and Region, including resources from an earlier deployment. |
+| `ExistingAttachmentKmsKeyArn` | Supply the key ARN if the reused attachment bucket uses a customer-managed KMS key. Its key policy must permit the task role to use it. The new attachment bucket gets a key from the stack. |
 | `ApiRateLimit`, `ApiBurstLimit`, `MaxInferenceCalls` | Control API traffic per task and AI calls per demo workspace. |
 
 The container serves the built frontend directly. The deployment creates the HTTPS endpoint with a managed certificate. Existing resources may be reused, but a different hostname issues new browser session cookies. [Express Mode setup and default endpoint](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-getting-started.html)

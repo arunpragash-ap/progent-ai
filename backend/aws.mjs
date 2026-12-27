@@ -272,7 +272,6 @@ function createAttachmentProviders(s3, bucket) {
         Key: objectKey(key),
         Body: bytes,
         ContentType: mime,
-        ServerSideEncryption: 'AES256',
       })
     },
 
