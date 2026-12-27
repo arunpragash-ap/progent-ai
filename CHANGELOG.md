@@ -2,7 +2,7 @@
 
 ## 2026-12-27
 
-- Configured the legacy CloudFront distribution with a custom ACM certificate and TLS 1.2 minimum.
+- Configured the legacy CloudFront distribution with a custom ACM certificate, TLS 1.2 minimum, and a WAF v2 web ACL.
 - Enabled customer-managed S3 encryption in both AWS templates and removed npm from the production container.
 - Upgraded Vite to the patched 7.3.8 release and made the CI container readiness check retry startup connection resets.
 - Improved draft extraction for spoken prescription fillers and restarted medication names while preserving unclear symptom wording for review.

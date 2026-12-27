@@ -9,6 +9,10 @@ Parameters:
   WebsiteCertificateArn:
     Type: String
     Description: ARN of an issued ACM certificate in us-east-1 covering WebsiteDomainName.
+  WebsiteWebAclArn:
+    Type: String
+    AllowedPattern: 'arn:[^:]+:wafv2:us-east-1:[0-9]{12}:global/webacl/[^/]+/[a-fA-F0-9-]+'
+    Description: ARN of a CloudFront-scoped AWS WAF v2 web ACL in us-east-1.
   DemoAiProvider:
     Type: String
     Default: bedrock
@@ -323,6 +327,7 @@ Resources:
         Comment: !Sub '${AWS::StackName} fictional OPD workflow'
         Aliases:
           - !Ref WebsiteDomainName
+        WebACLId: !Ref WebsiteWebAclArn
         ViewerCertificate:
           AcmCertificateArn: !Ref WebsiteCertificateArn
           SslSupportMethod: sni-only
