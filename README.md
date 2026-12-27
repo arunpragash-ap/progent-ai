@@ -44,7 +44,7 @@ GitHub Actions runs static and type checks, tests, browser smoke, dependency aud
 
 ## AWS
 
-See [AWS and NVIDIA configuration](docs/aws-configuration.md) for account setup, keys, and provider parameters, and [the infrastructure runbook](infra/README.md) for deployment and live smoke checks. The stack uses API Gateway, Lambda, DynamoDB, private S3 and CloudFront. Bedrock and Transcribe are configurable.
+See [AWS and NVIDIA configuration](docs/aws-configuration.md) for account setup, keys, and provider parameters, and [the infrastructure runbook](infra/README.md) for deployment and live smoke checks. The deployed app and API run on an always-on ECS Fargate service with HTTPS. DynamoDB and private S3 preserve records across task replacements. Bedrock and Transcribe are configurable.
 
 ## Design and decisions
 

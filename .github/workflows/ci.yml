@@ -70,7 +70,8 @@ jobs:
         run: |
           container_id=$(docker run --detach --publish 127.0.0.1:4173:4173 rounds-opd:ci)
           trap 'docker logs "$container_id"; docker rm -f "$container_id" >/dev/null' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/api/config > /dev/null
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/healthz > /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:4173/api/config > /dev/null
           curl --fail --silent --show-error http://127.0.0.1:4173/ > /dev/null
       - name: Scan container for fixable vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

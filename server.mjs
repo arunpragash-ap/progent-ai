@@ -2,18 +2,16 @@ import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {extname, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createApp} from './backend/app.mjs'
-import {loadConfig} from './backend/config.mjs'
-import {createLocalAdapters} from './backend/local.mjs'
-import {createNvidiaExtractor} from './backend/nvidia.mjs'
+import {createApiLimiter,createRuntime} from './backend/runtime.mjs'
 
 const port = Number(process.env.PORT || 4173)
 const host = process.env.HOST || '127.0.0.1'
-const dataDir = process.env.DATA_DIR || '.local-data'
 const assets = fileURLToPath(new URL('./dist', import.meta.url))
-const config = loadConfig(process.env)
-const adapters = await createLocalAdapters({dataDir})
-const handle = createApp({...adapters, providers:{...adapters.providers, extractReport:createNvidiaExtractor()}, config})
+const handle = await createRuntime()
+const allowApiRequest = createApiLimiter({
+  requestsPerSecond:Number(process.env.API_RATE_LIMIT ?? 8),
+  burst:Number(process.env.API_BURST_LIMIT ?? 16),
+})
 const mime = new Map([
   ['.html','text/html; charset=utf-8'], ['.js','text/javascript; charset=utf-8'],
   ['.css','text/css; charset=utf-8'], ['.json','application/json; charset=utf-8'],
@@ -25,7 +23,17 @@ async function serve(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
+  if (url.pathname === '/healthz' && ['GET', 'HEAD'].includes(method)) {
+    res.writeHead(200, {'Content-Type':'text/plain; charset=utf-8', 'Cache-Control':'no-store'})
+      .end(method === 'HEAD' ? undefined : 'ready')
+    return
+  }
   if (url.pathname.startsWith('/api/')) {
+    if (!allowApiRequest()) {
+      res.writeHead(429, {'Content-Type':'application/json', 'Cache-Control':'no-store', 'Retry-After':'1'})
+        .end(JSON.stringify({error:'Too many requests. Try again in a moment.'}))
+      return
+    }
     const headers = new Headers()
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       headers.append(req.rawHeaders[i], req.rawHeaders[i + 1])
@@ -55,7 +63,10 @@ async function serve(req, res) {
   }
   try {
     const body = await readFile(file)
-    res.writeHead(200, {'Content-Type': mime.get(extname(file)) || 'application/octet-stream'})
+    res.writeHead(200, {
+      'Content-Type':mime.get(extname(file)) || 'application/octet-stream',
+      'Cache-Control':requested.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    })
     res.end(method === 'HEAD' ? undefined : body)
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
@@ -72,3 +83,13 @@ const server = createServer((req, res) => {
   })
 })
 server.listen(port, host, () => console.log(`Rounds is available at http://${host}:${server.address().port}`))
+
+function stop() {
+  if (!server.listening) return
+  const timeout = setTimeout(() => server.closeAllConnections(), 25_000)
+  timeout.unref()
+  server.close(() => clearTimeout(timeout))
+}
+
+process.on('SIGTERM', stop)
+process.on('SIGINT', stop)

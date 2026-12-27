@@ -15,4 +15,4 @@
 - [x] Verify report image preview and workspace-scoped extraction using fake cases.
 - [x] Verify provider request shape and rejection of unsupported output with a mocked API.
 - [ ] Verify real NVIDIA access, model output and latency using a fictional report in the configured account.
-- [ ] Verify live Amazon Transcribe and Bedrock from the deployed CloudFront URL.
+- [ ] Verify live Amazon Transcribe and Bedrock from the deployed ECS HTTPS URL.

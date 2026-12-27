@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+- Made ECS Express Mode the default deployment for the interactive app. It runs the frontend and backend together on HTTPS with at least one continuously running task, shared record storage, and a readiness endpoint.
+
 - Replaced stacked dictation review inputs with an editable note table and a prescription grid. The prescription grid keeps transcript evidence and independent approval.
 - Kept the patient banner and recording, sample, and draft controls visible while scrolling. Moved the visit timeline and measurement trends below the current visit.
 - Added an automatic patient history briefing with dated links to the exact source note, prescription, or result. Bedrock selects and ranks the source records when configured.

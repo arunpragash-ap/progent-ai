@@ -1,8 +1,33 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Transform: AWS::Serverless-2016-10-31
-Description: Rounds OPD scribe for fictional assignment demo data
+Description: Rounds always-on ECS Express Mode application for fictional OPD data
 
 Parameters:
+  ImageUri:
+    Type: String
+    Description: Private ECR image URI including its sha256 digest.
+    AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+  MinimumTasks:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 4
+  MaximumTasks:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 8
+  PublicSubnetIds:
+    Type: CommaDelimitedList
+    Default: ''
+    Description: Optional public subnets across at least two AZs. Leave blank to use default VPC networking.
+  ExistingWorkspaceTable:
+    Type: String
+    Default: ''
+    Description: Optional workspaceId-keyed DynamoDB table in this account and Region.
+  ExistingAttachmentBucket:
+    Type: String
+    Default: ''
+    Description: Optional private report bucket in this account and Region.
   DemoAiProvider:
     Type: String
     Default: bedrock
@@ -11,10 +36,35 @@ Parameters:
     Type: String
     Default: aws-transcribe
     AllowedValues: [aws-transcribe, paste]
+  BedrockModelId:
+    Type: String
+    Default: global.amazon.nova-2-lite-v1:0
+    AllowedPattern: '[a-zA-Z0-9._:-]+'
+  BedrockFoundationModelId:
+    Type: String
+    Default: amazon.nova-2-lite-v1:0
+    AllowedPattern: '[a-zA-Z0-9._:-]+'
+  BedrockRegion:
+    Type: String
+    Default: ''
+  TranscribeRegion:
+    Type: String
+    Default: ''
+  TranscribeLanguage:
+    Type: String
+    Default: en-IN
   ImageExtractionProvider:
     Type: String
     Default: mock
     AllowedValues: [mock, nvidia, 'off']
+  NvidiaSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN of a JSON secret with an apiKey field.
+  NvidiaKmsKeyArn:
+    Type: String
+    Default: ''
+    Description: Set only if the secret is encrypted with a customer-managed KMS key.
   NvidiaVisionModel:
     Type: String
     Default: qwen/qwen4-35b-a3b
@@ -26,11 +76,7 @@ Parameters:
     Default: 18000
     MinValue: 1000
     MaxValue: 24000
-  NvidiaSecretArn:
-    Type: String
-    Default: ''
-    Description: Secrets Manager ARN containing a JSON apiKey field for NVIDIA NIM.
-  AutoHistorySummary:
+  SeedDemo:
     Type: String
     Default: 'true'
     AllowedValues: ['true', 'false']
@@ -38,29 +84,10 @@ Parameters:
     Type: String
     Default: 'true'
     AllowedValues: ['true', 'false']
-  SeedDemo:
+  AutoHistorySummary:
     Type: String
     Default: 'true'
     AllowedValues: ['true', 'false']
-  BedrockModelId:
-    Type: String
-    Default: global.amazon.nova-2-lite-v1:0
-    AllowedPattern: '[a-zA-Z0-9._:-]+'
-  BedrockFoundationModelId:
-    Type: String
-    Default: amazon.nova-2-lite-v1:0
-    AllowedPattern: '[a-zA-Z0-9._:-]+'
-  BedrockRegion:
-    Type: String
-    Description: Leave empty to use the stack Region.
-    Default: ''
-  TranscribeRegion:
-    Type: String
-    Description: Leave empty to use the stack Region.
-    Default: ''
-  TranscribeLanguage:
-    Type: String
-    Default: en-IN
   WorkspaceTtlSeconds:
     Type: Number
     Default: 1209600
@@ -68,18 +95,6 @@ Parameters:
   AttachmentRetentionDays:
     Type: Number
     Default: 14
-    MinValue: 1
-  LogRetentionDays:
-    Type: Number
-    Default: 14
-    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
-  ApiRateLimit:
-    Type: Number
-    Default: 8
-    MinValue: 1
-  ApiBurstLimit:
-    Type: Number
-    Default: 16
     MinValue: 1
   MaxAttachmentBytes:
     Type: Number
@@ -95,15 +110,41 @@ Parameters:
     Type: Number
     Default: 40
     MinValue: 1
+  ApiRateLimit:
+    Type: Number
+    Default: 8
+    MinValue: 1
+  ApiBurstLimit:
+    Type: Number
+    Default: 16
+    MinValue: 1
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+
+Rules:
+  NvidiaRequiresSecret:
+    RuleCondition: !Equals [!Ref ImageExtractionProvider, nvidia]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref NvidiaSecretArn, '']]
+        AssertDescription: Specify NvidiaSecretArn when using live NVIDIA extraction.
 
 Conditions:
   UseBedrock: !Equals [!Ref DemoAiProvider, bedrock]
   UseTranscribe: !Equals [!Ref DemoSpeechProvider, aws-transcribe]
-  HasNvidiaSecret: !Not [!Equals [!Ref NvidiaSecretArn, '']]
+  UseNvidia: !Equals [!Ref ImageExtractionProvider, nvidia]
+  UseNvidiaKms: !And
+    - !Condition UseNvidia
+    - !Not [!Equals [!Ref NvidiaKmsKeyArn, '']]
+  UseCustomSubnets: !Not [!Equals [!Join ['', !Ref PublicSubnetIds], '']]
+  CreateWorkspaceTable: !Equals [!Ref ExistingWorkspaceTable, '']
+  CreateAttachmentBucket: !Equals [!Ref ExistingAttachmentBucket, '']
 
 Resources:
   WorkspaceTable:
     Type: AWS::DynamoDB::Table
+    Condition: CreateWorkspaceTable
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
@@ -120,6 +161,7 @@ Resources:
 
   AttachmentBucket:
     Type: AWS::S3::Bucket
+    Condition: CreateAttachmentBucket
     Properties:
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -142,6 +184,7 @@ Resources:
 
   AttachmentBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: CreateAttachmentBucket
     Properties:
       Bucket: !Ref AttachmentBucket
       PolicyDocument:
@@ -158,182 +201,173 @@ Resources:
               Bool:
                 aws:SecureTransport: 'false'
 
-  WebsiteBucket:
-    Type: AWS::S3::Bucket
-    Properties:
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        IgnorePublicAcls: true
-        BlockPublicPolicy: true
-        RestrictPublicBuckets: true
-      OwnershipControls:
-        Rules:
-          - ObjectOwnership: BucketOwnerEnforced
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
+  Cluster:
+    Type: AWS::ECS::Cluster
 
-  Api:
-    Type: AWS::Serverless::HttpApi
-    Properties:
-      StageName: '$default'
-      DefinitionBody:
-        openapi: '3.0.1'
-        info:
-          title: Rounds workspace API
-          version: '1.0'
-        paths: {}
-      DefaultRouteSettings:
-        ThrottlingRateLimit: !Ref ApiRateLimit
-        ThrottlingBurstLimit: !Ref ApiBurstLimit
-
-  ApiFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: .lambda-build/
-      Handler: backend/lambda.handler
-      Runtime: nodejs24.x
-      Architectures: [arm64]
-      MemorySize: 384
-      Timeout: 28
-      Environment:
-        Variables:
-          SECURE_COOKIE: 'true'
-          WORKSPACE_TABLE: !Ref WorkspaceTable
-          WORKSPACE_TTL_SECONDS: !Sub '${WorkspaceTtlSeconds}'
-          ATTACHMENT_BUCKET: !Ref AttachmentBucket
-          MAX_ATTACHMENT_BYTES: !Sub '${MaxAttachmentBytes}'
-          MAX_AUDIO_BYTES: !Sub '${MaxAudioBytes}'
-          MAX_INFERENCE_CALLS: !Sub '${MaxInferenceCalls}'
-          SEED_DEMO: !Ref SeedDemo
-          SEED_REPORT_IMAGES: !Ref SeedReportImages
-          AUTO_HISTORY_SUMMARY: !Ref AutoHistorySummary
-          IMAGE_EXTRACTION_PROVIDER: !Ref ImageExtractionProvider
-          NVIDIA_VISION_MODEL: !Ref NvidiaVisionModel
-          NVIDIA_VISION_URL: !Ref NvidiaVisionUrl
-          NVIDIA_VISION_TIMEOUT_MS: !Sub '${NvidiaVisionTimeoutMs}'
-          NVIDIA_API_KEY: !If [HasNvidiaSecret, !Sub '{{resolve:secretsmanager:${NvidiaSecretArn}:SecretString:apiKey}}', !Ref 'AWS::NoValue']
-          AI_PROVIDER: !Ref DemoAiProvider
-          SPEECH_PROVIDER: !Ref DemoSpeechProvider
-          BEDROCK_MODEL_ID: !Ref BedrockModelId
-          BEDROCK_REGION: !Ref BedrockRegion
-          TRANSCRIBE_REGION: !Ref TranscribeRegion
-          TRANSCRIBE_LANGUAGE: !Ref TranscribeLanguage
-      Policies:
-        - Statement:
-            - Sid: WorkspaceStorage
-              Effect: Allow
-              Action: ['dynamodb:GetItem', 'dynamodb:PutItem']
-              Resource: !GetAtt WorkspaceTable.Arn
-            - Sid: ReportObjects
-              Effect: Allow
-              Action: ['s3:GetObject', 's3:PutObject']
-              Resource: !Sub '${AttachmentBucket.Arn}/reports/*'
-        - !If
-          - UseBedrock
-          - Statement:
-              - Sid: InvokeConfiguredModel
-                Effect: Allow
-                Action: bedrock:InvokeModel
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/${BedrockModelId}'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/${BedrockFoundationModelId}'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:::foundation-model/${BedrockFoundationModelId}'
-          - !Ref AWS::NoValue
-        - !If
-          - UseTranscribe
-          - Statement:
-              - Sid: TranscribeShortDictations
-                Effect: Allow
-                Action: transcribe:StartStreamTranscription
-                Resource: '*'
-          - !Ref AWS::NoValue
-      Events:
-        ApiRoute:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref Api
-            Path: /api/{proxy+}
-            Method: ANY
-            PayloadFormatVersion: '2.0'
-            TimeoutInMillis: 28000
-
-  ApiLogs:
+  AppLogs:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${ApiFunction}'
+      LogGroupName: !Sub '/rounds/${AWS::StackName}/ecs'
       RetentionInDays: !Ref LogRetentionDays
 
-  WebsiteOriginAccess:
-    Type: AWS::CloudFront::OriginAccessControl
+  ExpressInfrastructureRole:
+    Type: AWS::IAM::Role
     Properties:
-      OriginAccessControlConfig:
-        Name: !Sub '${AWS::StackName}-frontend'
-        OriginAccessControlOriginType: s3
-        SigningBehavior: always
-        SigningProtocol: sigv4
-
-  Website:
-    Type: AWS::CloudFront::Distribution
-    Properties:
-      DistributionConfig:
-        Enabled: true
-        Comment: !Sub '${AWS::StackName} fictional OPD workflow'
-        DefaultRootObject: index.html
-        HttpVersion: http2and3
-        PriceClass: PriceClass_200
-        Origins:
-          - Id: static
-            DomainName: !GetAtt WebsiteBucket.RegionalDomainName
-            OriginAccessControlId: !Ref WebsiteOriginAccess
-            S3OriginConfig:
-              OriginAccessIdentity: ''
-          - Id: api
-            DomainName: !Sub '${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
-            CustomOriginConfig:
-              OriginProtocolPolicy: https-only
-              OriginSSLProtocols: [TLSv1.2]
-        DefaultCacheBehavior:
-          TargetOriginId: static
-          ViewerProtocolPolicy: redirect-to-https
-          Compress: true
-          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
-          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
-        CacheBehaviors:
-          - PathPattern: /api/*
-            TargetOriginId: api
-            ViewerProtocolPolicy: https-only
-            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
-
-  WebsiteBucketPolicy:
-    Type: AWS::S3::BucketPolicy
-    Properties:
-      Bucket: !Ref WebsiteBucket
-      PolicyDocument:
+      AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowDistributionRead
-            Effect: Allow
-            Principal:
-              Service: cloudfront.amazonaws.com
-            Action: s3:GetObject
-            Resource: !Sub '${WebsiteBucket.Arn}/*'
+          - Effect: Allow
+            Principal: {Service: ecs.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices'
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
             Condition:
               StringEquals:
-                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Website}'
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - !If
+          - UseNvidia
+          - PolicyName: ReadConfiguredNvidiaSecret
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref NvidiaSecretArn
+                - !If
+                  - UseNvidiaKms
+                  - Effect: Allow
+                    Action: kms:Decrypt
+                    Resource: !Ref NvidiaKmsKeyArn
+                  - !Ref AWS::NoValue
+          - !Ref AWS::NoValue
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: RoundsApplication
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WorkspaceStorage
+                Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem']
+                Resource: !If
+                  - CreateWorkspaceTable
+                  - !GetAtt WorkspaceTable.Arn
+                  - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ExistingWorkspaceTable}'
+              - Sid: ReportObjects
+                Effect: Allow
+                Action: ['s3:GetObject', 's3:PutObject']
+                Resource: !If
+                  - CreateAttachmentBucket
+                  - !Sub '${AttachmentBucket.Arn}/reports/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ExistingAttachmentBucket}/reports/*'
+              - !If
+                - UseBedrock
+                - Sid: InvokeConfiguredModel
+                  Effect: Allow
+                  Action: bedrock:InvokeModel
+                  Resource:
+                    - !Sub 'arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/${BedrockModelId}'
+                    - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/${BedrockFoundationModelId}'
+                    - !Sub 'arn:${AWS::Partition}:bedrock:::foundation-model/${BedrockFoundationModelId}'
+                - !Ref AWS::NoValue
+              - !If
+                - UseTranscribe
+                - Sid: TranscribeShortDictations
+                  Effect: Allow
+                  Action: transcribe:StartStreamTranscription
+                  Resource: '*'
+                - !Ref AWS::NoValue
+
+  RoundsService:
+    Type: AWS::ECS::ExpressGatewayService
+    Properties:
+      Cluster: !GetAtt Cluster.Arn
+      ServiceName: rounds
+      InfrastructureRoleArn: !GetAtt ExpressInfrastructureRole.Arn
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Cpu: '256'
+      Memory: '512'
+      HealthCheckPath: /healthz
+      NetworkConfiguration: !If
+        - UseCustomSubnets
+        - Subnets: !Ref PublicSubnetIds
+        - !Ref AWS::NoValue
+      ScalingTarget:
+        MinTaskCount: !Ref MinimumTasks
+        MaxTaskCount: !Ref MaximumTasks
+      PrimaryContainer:
+        Image: !Ref ImageUri
+        ContainerPort: 4173
+        AwsLogsConfiguration:
+          LogGroup: !Ref AppLogs
+          LogStreamPrefix: rounds
+        Environment:
+          - {Name: STORAGE_PROVIDER, Value: aws}
+          - {Name: SECURE_COOKIE, Value: 'true'}
+          - {Name: WORKSPACE_TABLE, Value: !If [CreateWorkspaceTable, !Ref WorkspaceTable, !Ref ExistingWorkspaceTable]}
+          - {Name: ATTACHMENT_BUCKET, Value: !If [CreateAttachmentBucket, !Ref AttachmentBucket, !Ref ExistingAttachmentBucket]}
+          - {Name: WORKSPACE_TTL_SECONDS, Value: !Sub '${WorkspaceTtlSeconds}'}
+          - {Name: MAX_ATTACHMENT_BYTES, Value: !Sub '${MaxAttachmentBytes}'}
+          - {Name: MAX_AUDIO_BYTES, Value: !Sub '${MaxAudioBytes}'}
+          - {Name: MAX_INFERENCE_CALLS, Value: !Sub '${MaxInferenceCalls}'}
+          - {Name: API_RATE_LIMIT, Value: !Sub '${ApiRateLimit}'}
+          - {Name: API_BURST_LIMIT, Value: !Sub '${ApiBurstLimit}'}
+          - {Name: AI_PROVIDER, Value: !Ref DemoAiProvider}
+          - {Name: BEDROCK_MODEL_ID, Value: !Ref BedrockModelId}
+          - {Name: BEDROCK_REGION, Value: !Ref BedrockRegion}
+          - {Name: SPEECH_PROVIDER, Value: !Ref DemoSpeechProvider}
+          - {Name: TRANSCRIBE_REGION, Value: !Ref TranscribeRegion}
+          - {Name: TRANSCRIBE_LANGUAGE, Value: !Ref TranscribeLanguage}
+          - {Name: IMAGE_EXTRACTION_PROVIDER, Value: !Ref ImageExtractionProvider}
+          - {Name: NVIDIA_VISION_MODEL, Value: !Ref NvidiaVisionModel}
+          - {Name: NVIDIA_VISION_URL, Value: !Ref NvidiaVisionUrl}
+          - {Name: NVIDIA_VISION_TIMEOUT_MS, Value: !Sub '${NvidiaVisionTimeoutMs}'}
+          - {Name: SEED_DEMO, Value: !Ref SeedDemo}
+          - {Name: SEED_REPORT_IMAGES, Value: !Ref SeedReportImages}
+          - {Name: AUTO_HISTORY_SUMMARY, Value: !Ref AutoHistorySummary}
+          - {Name: LOG_ERRORS, Value: 'true'}
+        Secrets: !If
+          - UseNvidia
+          - - Name: NVIDIA_API_KEY
+              ValueFrom: !Sub '${NvidiaSecretArn}:apiKey::'
+          - !Ref AWS::NoValue
 
 Outputs:
   WebsiteUrl:
-    Value: !Sub 'https://${Website.DomainName}'
-  WebsiteBucketName:
-    Value: !Ref WebsiteBucket
-  AttachmentBucketName:
-    Value: !Ref AttachmentBucket
-  DistributionId:
-    Value: !Ref Website
+    Value: !GetAtt RoundsService.Endpoint
+  ServiceArn:
+    Value: !GetAtt RoundsService.ServiceArn
+  ClusterArn:
+    Value: !GetAtt Cluster.Arn
+  LogGroup:
+    Value: !Ref AppLogs
   WorkspaceTableName:
-    Value: !Ref WorkspaceTable
+    Value: !If [CreateWorkspaceTable, !Ref WorkspaceTable, !Ref ExistingWorkspaceTable]
+  AttachmentBucketName:
+    Value: !If [CreateAttachmentBucket, !Ref AttachmentBucket, !Ref ExistingAttachmentBucket]

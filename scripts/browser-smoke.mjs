@@ -18,7 +18,7 @@ let browser
 
 async function startServer() {
   instance = spawn(process.execPath, ['server.mjs'], {
-    env:{...process.env, HOST:'127.0.0.1', PORT:'0', DATA_DIR:directory},
+    env:{...process.env, HOST:'127.0.0.1', PORT:'0', DATA_DIR:directory, API_RATE_LIMIT:'100', API_BURST_LIMIT:'200'},
     stdio:['ignore','pipe','inherit'],
   })
   return new Promise((resolveURL, reject) => {
