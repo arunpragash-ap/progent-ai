@@ -3,6 +3,12 @@ Transform: AWS::Serverless-2016-10-31
 Description: Rounds OPD scribe for fictional assignment demo data
 
 Parameters:
+  WebsiteDomainName:
+    Type: String
+    Description: Custom DNS hostname for the legacy CloudFront distribution.
+  WebsiteCertificateArn:
+    Type: String
+    Description: ARN of an issued ACM certificate in us-east-1 covering WebsiteDomainName.
   DemoAiProvider:
     Type: String
     Default: bedrock
@@ -315,6 +321,12 @@ Resources:
       DistributionConfig:
         Enabled: true
         Comment: !Sub '${AWS::StackName} fictional OPD workflow'
+        Aliases:
+          - !Ref WebsiteDomainName
+        ViewerCertificate:
+          AcmCertificateArn: !Ref WebsiteCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
         DefaultRootObject: index.html
         HttpVersion: http2and3
         PriceClass: PriceClass_200
@@ -363,7 +375,9 @@ Resources:
 
 Outputs:
   WebsiteUrl:
-    Value: !Sub 'https://${Website.DomainName}'
+    Value: !Sub 'https://${WebsiteDomainName}'
+  WebsiteCloudFrontDomain:
+    Value: !GetAtt Website.DomainName
   WebsiteBucketName:
     Value: !Ref WebsiteBucket
   AttachmentBucketName:

@@ -94,4 +94,4 @@ Omit `ROUNDS_EXPECT_BEDROCK` only when choosing local drafts. After an idle peri
 
 The task and load balancer are billed while running, plus any storage and model usage. Keep the service up throughout the review week. To tear down after review, first empty any report bucket created by this stack, then delete the stack. The GitHub package, registry secret, and any reused resources are managed separately. [Fargate pricing](https://aws.amazon.com/fargate/pricing/) · [Load balancer pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)
 
-The previous Lambda template is kept at [legacy-lambda.yaml](legacy-lambda.yaml) for reference or for managing an earlier stack.
+The [legacy Lambda template](legacy-lambda.yaml) requires a custom hostname (`WebsiteDomainName`) and an issued ACM certificate in `us-east-1` that covers that hostname (`WebsiteCertificateArn`). Point the hostname at the stack's `WebsiteCloudFrontDomain` output. CloudFront serves the custom hostname with the TLS 1.2 minimum policy. [CloudFront certificate requirements](https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_ViewerCertificate.html)
