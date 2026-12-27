@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 
+- Upgraded Vite to the patched 7.3.8 release and made the CI container readiness check retry startup connection resets.
 - Improved draft extraction for spoken prescription fillers and restarted medication names while preserving unclear symptom wording for review.
 - Set the transcript and patient history columns to a 60/40 split. Prescription rows show the captured values, with manual rows added only on request.
 - Moved the editable visit note and prescription draft directly below the transcript in the doctor workspace's left column.
