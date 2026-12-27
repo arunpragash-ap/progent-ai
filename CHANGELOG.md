@@ -2,7 +2,8 @@
 
 ## 2026-12-27
 
-- Added a local NVIDIA credential check against the fictional lipid report and documented how the CI image build relates to the ECR release image.
+- Added a local NVIDIA credential check against the fictional lipid report. The checker distinguishes service unavailability from authentication errors.
+- Configured GitHub Actions to publish the tested image to GitHub Container Registry. ECS can pull it by digest using a scoped registry secret.
 - Made ECS Express Mode the default deployment for the interactive app. It runs the frontend and backend together on HTTPS with at least one continuously running task, shared record storage, and a readiness endpoint.
 
 - Replaced stacked dictation review inputs with an editable note table and a prescription grid. The prescription grid keeps transcript evidence and independent approval.

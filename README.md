@@ -40,7 +40,7 @@ docker build -t rounds-opd .
 docker run --rm -p 127.0.0.1:4173:4173 rounds-opd
 ```
 
-GitHub Actions runs static and type checks, tests, browser smoke, dependency audit, source and configuration scans, a container image build and a container scan.
+GitHub Actions runs static and type checks, tests, browser smoke, dependency audit, source and configuration scans, and a container build and scan. Successful `main` runs publish the tested image to GitHub Container Registry and report the digest for the ECS deployment.
 
 ## AWS
 

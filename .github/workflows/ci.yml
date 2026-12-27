@@ -1,4 +1,4 @@
-name: Test, scan and build
+name: Test, scan and publish image
 
 on:
   pull_request:
@@ -65,7 +65,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build application image
-        run: docker build --pull --tag rounds-opd:ci .
+        run: |
+          docker build --pull --tag rounds-opd:ci \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
       - name: Smoke-test container
         run: |
           container_id=$(docker run --detach --publish 127.0.0.1:4173:4173 rounds-opd:ci)
@@ -81,3 +83,47 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+      - name: Save tested image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: docker save rounds-opd:ci | gzip -1 > "$RUNNER_TEMP/rounds-image.tar.gz"
+      - name: Pass image to the publish job
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rounds-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rounds-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: [security, image]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Download tested image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: rounds-image-*
+          path: ${{ runner.temp }}/rounds-images
+      - name: Publish to GitHub Container Registry
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          archives=("$RUNNER_TEMP"/rounds-images/rounds-image-*/rounds-image.tar.gz)
+          archive=$(printf '%s\n' "${archives[@]}" | sort -V | tail -n 1)
+          docker load --input "$archive"
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          tag="$image:$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker tag rounds-opd:ci "$tag"
+          docker push "$tag" | tee "$RUNNER_TEMP/rounds-push.log"
+          digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}) size:.*/\1/p' "$RUNNER_TEMP/rounds-push.log" | tail -n 1)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '### ECS image\n\n`%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

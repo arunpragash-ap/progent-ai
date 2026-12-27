@@ -4,8 +4,16 @@ Description: Rounds always-on ECS Express Mode application for fictional OPD dat
 Parameters:
   ImageUri:
     Type: String
-    Description: Private ECR image URI including its sha256 digest.
+    Description: Container registry image URI including its sha256 digest.
     AllowedPattern: '.+@sha256:[0-9a-f]{64}'
+  RegistrySecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN of the username and password for a private registry such as GHCR.
+  RegistryKmsKeyArn:
+    Type: String
+    Default: ''
+    Description: Customer-managed KMS key ARN for the registry secret, if used.
   MinimumTasks:
     Type: Number
     Default: 1
@@ -131,6 +139,10 @@ Rules:
         AssertDescription: Specify NvidiaSecretArn when using live NVIDIA extraction.
 
 Conditions:
+  UseRegistrySecret: !Not [!Equals [!Ref RegistrySecretArn, '']]
+  UseRegistryKms: !And
+    - !Condition UseRegistrySecret
+    - !Not [!Equals [!Ref RegistryKmsKeyArn, '']]
   UseBedrock: !Equals [!Ref DemoAiProvider, bedrock]
   UseTranscribe: !Equals [!Ref DemoSpeechProvider, aws-transcribe]
   UseNvidia: !Equals [!Ref ImageExtractionProvider, nvidia]
@@ -238,6 +250,22 @@ Resources:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
       Policies:
         - !If
+          - UseRegistrySecret
+          - PolicyName: PullPrivateRegistryImage
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref RegistrySecretArn
+                - !If
+                  - UseRegistryKms
+                  - Effect: Allow
+                    Action: kms:Decrypt
+                    Resource: !Ref RegistryKmsKeyArn
+                  - !Ref AWS::NoValue
+          - !Ref AWS::NoValue
+        - !If
           - UseNvidia
           - PolicyName: ReadConfiguredNvidiaSecret
             PolicyDocument:
@@ -323,6 +351,10 @@ Resources:
         MaxTaskCount: !Ref MaximumTasks
       PrimaryContainer:
         Image: !Ref ImageUri
+        RepositoryCredentials: !If
+          - UseRegistrySecret
+          - CredentialsParameter: !Ref RegistrySecretArn
+          - !Ref AWS::NoValue
         ContainerPort: 4173
         AwsLogsConfiguration:
           LogGroup: !Ref AppLogs

@@ -4,21 +4,22 @@
 
 | Credential | Who uses it | Where to configure it |
 |---|---|---|
-| AWS CLI session | You, while deploying and uploading the frontend | An AWS CLI profile on your machine |
+| AWS CLI session | You, while provisioning the hosted service | An AWS CLI profile on your machine |
 | AWS execution credentials | The backend when it calls AWS services | The ECS task role created by CloudFormation. Fargate supplies temporary credentials to the SDK. |
+| GitHub package pull token | ECS, when it starts a task from the private image | The `rounds/ghcr` secret in AWS Secrets Manager |
 | NVIDIA API key | The backend when it extracts fields from report images | `NVIDIA_API_KEY` in your local ignored `.env`, or a JSON secret in AWS Secrets Manager for the deployment |
 | Demo role username and password | Reviewers signing into Rounds | The sign-in form fills these in for the fictional workspace |
 
-Rounds uses the **AWS SDK for JavaScript v3** on the server. The backend container imports `@aws-sdk/client-dynamodb` for workspace data, `@aws-sdk/client-s3` for report files, `@aws-sdk/client-bedrock-runtime` for Nova, and `@aws-sdk/client-transcribe-streaming` for dictation. The browser calls the Rounds API. CloudFormation and the AWS CLI provision the service. Docker builds the frontend into the container image and pushes it to ECR. NVIDIA image extraction uses a separate HTTPS request from the backend. [ECS task IAM roles](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) · [Rounds AWS adapter](../backend/aws.mjs)
+Rounds uses the **AWS SDK for JavaScript v3** on the server. The backend container imports `@aws-sdk/client-dynamodb` for workspace data, `@aws-sdk/client-s3` for report files, `@aws-sdk/client-bedrock-runtime` for Nova, and `@aws-sdk/client-transcribe-streaming` for dictation. The browser calls the Rounds API. CloudFormation and the AWS CLI provision the service. GitHub Actions builds and publishes the image to GitHub Container Registry. NVIDIA image extraction uses a separate HTTPS request from the backend. [ECS task IAM roles](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) · [Rounds AWS adapter](../backend/aws.mjs)
 
 ## 1. Set up the AWS deployment profile
 
-Install Node.js 24, AWS CLI v2, and Docker with Buildx. Check the versions.
+Install Node.js 24, AWS CLI v2, and GitHub CLI. Check the versions.
 
 ```sh
 node --version
 aws --version
-docker buildx version
+gh --version
 ```
 
 Use an existing AWS CLI profile if it has permission to deploy the stack. For an organization using IAM Identity Center, set up or renew a named profile with the sign-in URL and permission set supplied by your administrator:
@@ -36,7 +37,7 @@ aws login --profile rounds --region ap-south-1
 aws sts get-caller-identity --profile rounds
 ```
 
-Check that the returned account and role are the ones intended for the demo. The identity needs permissions to push images to ECR, deploy CloudFormation resources, and create and pass the scoped ECS roles. If using a CloudFormation deployment role, that role applies the resource changes. [IAM Identity Center CLI setup](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) · [AWS CLI console sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [AWS CLI CloudFormation deploy](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/deploy/index.html)
+Check that the returned account and role are the ones intended for the demo. The identity needs permissions to deploy CloudFormation resources and create and pass the scoped ECS roles. If using a CloudFormation deployment role, that role applies the resource changes. [IAM Identity Center CLI setup](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) · [AWS CLI console sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [AWS CLI CloudFormation deploy](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/deploy/index.html)
 
 ## 2. Confirm AWS model and speech settings
 
@@ -67,7 +68,7 @@ This checks the configured profile. The deployed smoke test checks the separate 
 
 ## 3. Create the NVIDIA key for report images
 
-If you already have keys exported in your shell or in the ignored `.env`, run `npm run check:nvidia` from the project root. It sends the bundled fictional lipid report to the NVIDIA-hosted model and reports each variable name, HTTP status, and whether the expected field was extracted. Use a passing key for the `apiKey` secret. The checker keeps key values and model responses out of its output.
+If you already have keys exported in your shell or in the ignored `.env`, run `npm run check:nvidia` from the project root. It sends the bundled fictional lipid report to the NVIDIA-hosted model and reports each variable name, HTTP status, and whether the expected field was extracted. Use a passing key for the `apiKey` secret. If NVIDIA returns HTTP 503, the key's status is unverified. You can deploy with `ImageExtractionProvider=mock` and retest later. The checker keeps key values and model responses out of its output.
 
 1. Open the model page, sign in to NVIDIA, and choose **Get API Key** in the prototype section. A valid existing NVIDIA Developer API key can be reused if it has access to that hosted endpoint. [NVIDIA model page](https://build.nvidia.com/qwen/qwen4-35b-a3b) · [NVIDIA API quickstart](https://docs.api.nvidia.com/nim/docs/api-quickstart)
 2. In AWS Console, switch to the stack Region. Open **Secrets Manager → Store a new secret → Other type of secret**.

@@ -2,67 +2,52 @@
 
 The default [CloudFormation template](template.yaml) runs the frontend and API on the same ECS Express Mode HTTPS endpoint. Fargate keeps at least one task running and checks `/healthz` before sending it requests. DynamoDB and private S3 hold the records and attachments. Use fictional cases for the public demo. [ECS Express Mode](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-overview.html)
 
-## Prepare the AWS profile and image
+## Publish the image to GitHub Container Registry
 
-Use the [configuration guide](../docs/aws-configuration.md) to sign in and, if needed, create the NVIDIA secret. The following commands use the profile `rounds` and Mumbai. Set `rounds_profile` to the working profile you already use, and use a local Docker engine that supports Buildx.
+The [GitHub Actions workflow](../.github/workflows/ci.yml) builds, smoke-tests, and scans the image on GitHub. On `main`, the publish job pushes that tested image to `ghcr.io/<owner>/<repo>` using GitHub Actions' built-in token. You can also run the workflow manually on `main`. [GitHub image publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
 
-The [GitHub Actions workflow](../.github/workflows/ci.yml) builds, smoke-tests, and scans an image on its runner. The workflow does not publish the image. The commands below publish a private ECR image and give ECS its digest. ECS also supports other container registries, with a registry credentials secret for private images outside ECR. [ECS Express container image configuration](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ExpressGatewayContainer.html)
-
-```bash
-rounds_profile=rounds
-rounds_region=ap-south-1
-rounds_repository=rounds-opd
-rounds_stack=rounds-opd-always-on
-rounds_account="$(aws sts get-caller-identity --profile "$rounds_profile" --query Account --output text)"
-rounds_registry="$rounds_account.dkr.ecr.$rounds_region.amazonaws.com"
-```
-
-Create the ECR repository on first deployment. Use the existing repository if you have one.
+Push `main` to your GitHub repository. If you have no repository yet, create one as private. This checkout uses `.git-metadata` for its local Git metadata, so from the project root you can run:
 
 ```bash
-aws ecr create-repository --profile "$rounds_profile" --region "$rounds_region" \
-  --repository-name "$rounds_repository" --image-tag-mutability IMMUTABLE
+gh auth setup-git
+GIT_DIR="$PWD/.git-metadata" GIT_WORK_TREE="$PWD" \
+  gh repo create progent-ai --private --source=. --remote=origin --push
 ```
 
-From the project root, build and push the Linux image. The platform setting also works when building on an Apple Silicon machine.
+For an existing repository, set `origin` to its URL if needed and push with `git --git-dir=.git-metadata push -u origin main`. An ordinary clone uses `git push -u origin main`. When the workflow succeeds, open its **Summary** and copy the full **ECS image** reference ending in `@sha256:…`. The workflow summary reports the exact image ECS will run. [GitHub CLI repository creation](https://cli.github.com/manual/gh_repo_create)
 
-```bash
-npm ci
-npm run check
-npm test
+## Give ECS access to the private image
 
-aws ecr get-login-password --profile "$rounds_profile" --region "$rounds_region" \
-  | docker login --username AWS --password-stdin "$rounds_registry"
+Create a GitHub **personal access token (classic)** with `read:packages` for a GitHub user with read access to the package. If the organization requires SSO, authorize that token for the organization. Keep it valid through the review week so ECS can pull the image again when it replaces a task. [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
-rounds_tag="demo-$(date -u +%Y%m%d%H%M%S)"
-docker buildx build --platform linux/amd64 --push \
-  --tag "$rounds_registry/$rounds_repository:$rounds_tag" .
+In AWS Secrets Manager in the stack Region, create an **Other type of secret** named `rounds/ghcr` with keys `username` and `password`. Use your GitHub login for `username` and the token for `password`. Copy the secret ARN into `rounds_registry_secret_arn`. ECS uses it to pull the image. The application receives its own task credentials separately. [ECS private registry credentials](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/private-auth.html)
 
-rounds_digest="$(aws ecr describe-images --profile "$rounds_profile" --region "$rounds_region" \
-  --repository-name "$rounds_repository" --image-ids "imageTag=$rounds_tag" \
-  --query 'imageDetails[0].imageDigest' --output text)"
-rounds_image="$rounds_registry/$rounds_repository@$rounds_digest"
-```
-
-[ECR image authentication and push](https://docs.aws.amazon.com/AmazonECR/latest/userguide/docker-push-ecr-image.html)
+For a public image or an image already published to private ECR, set `rounds_registry_secret_arn=''` and use that image's digest URI. [ECS Express image configuration](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ExpressGatewayContainer.html)
 
 ## Deploy the stack
 
-Select the provider settings. The default combination uses live AWS speech and drafting with bundled mock image extraction. To use live NVIDIA extraction, set `rounds_provider_options=(ImageExtractionProvider=nvidia "NvidiaSecretArn=$rounds_secret_arn")` with the ARN from your account.
+Use your working AWS CLI profile and the image digest from GitHub. The default combination uses live AWS speech and drafting with bundled mock image extraction. To use live NVIDIA extraction after it passes the credential check, set `rounds_provider_options=(ImageExtractionProvider=nvidia "NvidiaSecretArn=$rounds_secret_arn")` with your NVIDIA secret ARN. [AWS and NVIDIA configuration guide](../docs/aws-configuration.md)
 
 ```bash
+rounds_profile=default
+rounds_region=ap-south-1
+rounds_stack=rounds-opd-always-on
+rounds_image='PASTE_ECS_IMAGE_REFERENCE_FROM_GITHUB'
+rounds_registry_secret_arn='PASTE_AWS_GHCR_SECRET_ARN'
 rounds_provider_options=(ImageExtractionProvider=mock)
 
 aws cloudformation deploy --profile "$rounds_profile" --region "$rounds_region" \
   --stack-name "$rounds_stack" --template-file infra/template.yaml \
   --capabilities CAPABILITY_IAM \
-  --parameter-overrides "ImageUri=$rounds_image" MinimumTasks=1 MaximumTasks=2 "${rounds_provider_options[@]}"
+  --parameter-overrides "ImageUri=$rounds_image" "RegistrySecretArn=$rounds_registry_secret_arn" \
+    MinimumTasks=1 MaximumTasks=2 "${rounds_provider_options[@]}"
 ```
 
 | Setting | Use |
 |---|---|
 | `MinimumTasks` / `MaximumTasks` | The demo has a baseline of one task and can scale to two. Set both to two for a second continuously running task. |
-| `PublicSubnetIds` | Leave blank to use the default VPC. If needed, supply public subnets in two Availability Zones with internet egress so the task can reach ECR, AWS service endpoints, and NVIDIA. |
+| `PublicSubnetIds` | Leave blank to use the default VPC. If needed, supply public subnets in two Availability Zones with internet egress so the task can reach the container registry, AWS service endpoints, and NVIDIA. |
+| `RegistrySecretArn`, `RegistryKmsKeyArn` | Set the private registry secret ARN and, if using a customer-managed key, its KMS key ARN. |
 | `DemoAiProvider`, `BedrockModelId`, `BedrockRegion` | Set Nova configuration, or choose `local` for the synthetic fallback. |
 | `DemoSpeechProvider`, `TranscribeRegion`, `TranscribeLanguage` | Use `aws-transcribe` and `en-IN`, or choose `paste`. |
 | `ImageExtractionProvider`, `NvidiaSecretArn`, `NvidiaKmsKeyArn` | Select image extraction and its optional server secret and encryption key. |
@@ -102,6 +87,6 @@ ROUNDS_BROWSER_URL="$rounds_url" ROUNDS_EXPECT_BEDROCK=1 npm run test:browser
 
 Omit `ROUNDS_EXPECT_BEDROCK` only when choosing local drafts. After an idle period, recheck the task count and open the reviewer URL in a fresh tab. The healthy task remains available during idle traffic. Speech and model calls still take their own processing time.
 
-The task and load balancer are billed while running, plus any storage and model usage. Keep the service up throughout the review week. To tear down after review, first empty any report bucket created by this stack, then delete the stack. The ECR repository and any reused resources are managed separately. [Fargate pricing](https://aws.amazon.com/fargate/pricing/) · [Load balancer pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)
+The task and load balancer are billed while running, plus any storage and model usage. Keep the service up throughout the review week. To tear down after review, first empty any report bucket created by this stack, then delete the stack. The GitHub package, registry secret, and any reused resources are managed separately. [Fargate pricing](https://aws.amazon.com/fargate/pricing/) · [Load balancer pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)
 
 The previous Lambda template is kept at [legacy-lambda.yaml](legacy-lambda.yaml) for reference or for managing an earlier stack.

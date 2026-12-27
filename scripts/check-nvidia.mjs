@@ -17,6 +17,12 @@ const template = templates.find(({id}) => id === 'lipid')
 const {bytes} = await mockReportBytes({fixture:'lipid'})
 const expected = mockReportObservations('lipid').find(({fieldId}) => fieldId === 'ldl')
 const model = process.env.ROUNDS_NVIDIA_VISION_MODEL || process.env.NVIDIA_VISION_MODEL
+const statusMessages = new Map([
+  [401, 'authentication failed'],
+  [403, 'access forbidden for this request'],
+  [429, 'rate or quota limit reached'],
+  [503, 'service unavailable, key status unverified'],
+])
 
 let passed = 0
 for (const [name, key] of keys) {
@@ -41,7 +47,8 @@ for (const [name, key] of keys) {
     console.log(`${name}: HTTP ${status}, ${matched ? 'sample extraction passed' : 'expected sample field was missing or incorrect'}`)
   } catch (error) {
     if (status) {
-      console.log(`${name}: HTTP ${status}, ${status >= 400 ? 'request rejected' : 'no usable extraction returned'}`)
+      const reason = statusMessages.get(status) ?? (status >= 400 ? 'request failed' : 'no usable extraction returned')
+      console.log(`${name}: HTTP ${status}, ${reason}`)
     } else {
       const reason = error.cause?.code === 'ENOTFOUND' ? 'DNS lookup failed' : 'could not reach the NVIDIA endpoint'
       console.log(`${name}: ${reason}`)
