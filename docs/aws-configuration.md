@@ -67,6 +67,8 @@ This checks the configured profile. The deployed smoke test checks the separate 
 
 ## 3. Create the NVIDIA key for report images
 
+If you already have keys exported in your shell or in the ignored `.env`, run `npm run check:nvidia` from the project root. It sends the bundled fictional lipid report to the NVIDIA-hosted model and reports each variable name, HTTP status, and whether the expected field was extracted. Use a passing key for the `apiKey` secret. The checker keeps key values and model responses out of its output.
+
 1. Open the model page, sign in to NVIDIA, and choose **Get API Key** in the prototype section. A valid existing NVIDIA Developer API key can be reused if it has access to that hosted endpoint. [NVIDIA model page](https://build.nvidia.com/qwen/qwen4-35b-a3b) · [NVIDIA API quickstart](https://docs.api.nvidia.com/nim/docs/api-quickstart)
 2. In AWS Console, switch to the stack Region. Open **Secrets Manager → Store a new secret → Other type of secret**.
 3. Create key `apiKey` with the NVIDIA key as its value. Name the secret `rounds/nvidia` and copy the full secret ARN. The deployment uses that ARN as `NvidiaSecretArn`. [Create a Secrets Manager secret](https://docs.aws.amazon.com/secretsmanager/latest/userguide/create_secret.html)

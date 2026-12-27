@@ -4,7 +4,9 @@ The default [CloudFormation template](template.yaml) runs the frontend and API o
 
 ## Prepare the AWS profile and image
 
-Use the [configuration guide](../docs/aws-configuration.md) to sign in and, if needed, create the NVIDIA secret. The following commands use the profile `rounds` and Mumbai. Use a local Docker engine that supports Buildx.
+Use the [configuration guide](../docs/aws-configuration.md) to sign in and, if needed, create the NVIDIA secret. The following commands use the profile `rounds` and Mumbai. Set `rounds_profile` to the working profile you already use, and use a local Docker engine that supports Buildx.
+
+The [GitHub Actions workflow](../.github/workflows/ci.yml) builds, smoke-tests, and scans an image on its runner. The workflow does not publish the image. The commands below publish a private ECR image and give ECS its digest. ECS also supports other container registries, with a registry credentials secret for private images outside ECR. [ECS Express container image configuration](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ExpressGatewayContainer.html)
 
 ```bash
 rounds_profile=rounds

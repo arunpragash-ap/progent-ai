@@ -12,6 +12,7 @@
     "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
     "check": "node scripts/check.mjs && npm run typecheck",
+    "check:nvidia": "node --env-file-if-exists=.env scripts/check-nvidia.mjs",
     "test": "node --test backend/*.test.mjs scripts/*.test.mjs",
     "test:browser": "node scripts/browser-smoke.mjs"
   },
