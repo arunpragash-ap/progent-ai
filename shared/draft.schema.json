@@ -1,15 +1,16 @@
 {
   "type":"object",
   "additionalProperties":false,
-  "required":["note","prescriptions","warnings"],
+  "required":["note","prescriptions","warnings","corrections"],
   "properties":{
     "note":{
       "type":"object",
       "additionalProperties":false,
-      "required":["history","findings","assessment","plan","followUp"],
+      "required":["history","symptoms","findings","assessment","plan","followUp"],
       "properties":{
-        "history":{"type":"string","description":"Exact current transcript excerpt for symptoms and encounter history, or empty."},
-        "findings":{"type":"string","description":"Exact current transcript excerpt for findings, or empty."},
+        "history":{"type":"string","description":"Exact current transcript excerpt for encounter history and medicines already taken, or empty."},
+        "symptoms":{"type":"string","description":"Exact current transcript excerpts for symptoms the patient reports or denies, or empty."},
+        "findings":{"type":"string","description":"Exact current transcript excerpt for measured vitals, examination findings, or test findings, or empty."},
         "assessment":{"type":"string","description":"Exact current transcript excerpt for the doctor's assessment, or empty."},
         "plan":{"type":"string","description":"Exact current transcript excerpt for the doctor's plan, or empty."},
         "followUp":{"type":"string","description":"Exact current transcript excerpt for follow-up and timing, or empty."}
@@ -32,6 +33,13 @@
         }
       }
     },
-    "warnings":{"type":"array","items":{"type":"string"}}
+    "warnings":{"type":"array","items":{"type":"string"}},
+    "corrections":{"type":"array","items":{
+      "type":"object", "additionalProperties":false, "required":["source","replacement"],
+      "properties":{
+        "source":{"type":"string","description":"Exact short phrase that appears misheard or misspelled in the current transcript."},
+        "replacement":{"type":"string","description":"Likely spelling or word spacing for the same phrase, for doctor confirmation."}
+      }
+    }}
   }
 }

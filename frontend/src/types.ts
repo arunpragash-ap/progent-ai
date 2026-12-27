@@ -28,10 +28,11 @@ export interface Report {
   observations: Observation[]
 }
 export interface Attachment { id: string; fixture?: string; name: string; mime: string; visitId: string; patientId: string }
-export interface NoteFields { history: string; findings: string; assessment: string; plan: string; followUp: string }
+export interface NoteFields { history: string; symptoms?: string; findings: string; assessment: string; plan: string; followUp: string }
 export interface ClinicalNote extends NoteFields { id: string; visitId: string; patientId: string; date: string; createdAt?: string }
 export interface PrescriptionFields { medication: string; dose: string; route: string; frequency: string; duration: string; instructions: string; source: string }
 export interface Prescription extends PrescriptionFields { id: string; visitId: string; patientId: string; date?: string; createdAt?: string }
+export interface WordingSuggestion { source: string; replacement: string }
 export interface Draft {
   id: string
   rawTranscript: string
@@ -39,6 +40,7 @@ export interface Draft {
   note: NoteFields
   prescriptions: PrescriptionFields[]
   warnings: string[]
+  corrections?: WordingSuggestion[]
   provider: string
   status: string
 }
@@ -57,7 +59,7 @@ export interface ImageExtraction { observations: Observation[]; provider: string
 export type ReviewDecision = 'approve' | 'discard'
 
 export const noteLabels: Record<keyof NoteFields, string> = {
-  history: 'History and symptoms', findings: 'Findings', assessment: 'Assessment',
+  history: 'History', symptoms: 'Symptoms', findings: 'Findings', assessment: 'Assessment',
   plan: 'Plan', followUp: 'Follow-up',
 }
 

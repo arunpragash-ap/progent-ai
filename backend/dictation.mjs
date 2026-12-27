@@ -1,0 +1,91 @@
+export const noteFields = ['history', 'symptoms', 'findings', 'assessment', 'plan', 'followUp']
+
+const sectionAliases = new Map([
+  ['history', 'history'], ['symptoms', 'symptoms'], ['findings', 'findings'], ['exam', 'findings'],
+  ['examination', 'findings'], ['assessment', 'assessment'], ['plan', 'plan'],
+  ['follow-up', 'followUp'], ['follow up', 'followUp'],
+])
+const spokenSections = [
+  ['followUp', /^(?:follow[ -]up|return|recheck)\s/i],
+  ['findings', /^(?:clinic |today(?:'s|’s)? )?(?:blood pressure|bp\b|pulse|heart rate|temperature|on (?:exam|examination)\b)/i],
+  ['history', /^(?:the patient|patient|she|he|they) (?:reports? taking|takes?|previously took|is taking)\b/i],
+  ['symptoms', /^(?:no\s+(?:chest pain|dizziness|breathlessness|headache)\b|(?:the patient|patient|she|he|they) (?:reports?|den(?:y|ies)|complains? of|feels?)\b)/i],
+]
+const units = new Map([
+  ['mg', 'mg'], ['milligram', 'mg'], ['milligrams', 'mg'], ['mcg', 'mcg'], ['microgram', 'mcg'],
+  ['micrograms', 'mcg'], ['g', 'g'], ['gram', 'g'], ['grams', 'g'], ['ml', 'mL'],
+  ['millilitre', 'mL'], ['millilitres', 'mL'], ['milliliter', 'mL'], ['milliliters', 'mL'],
+])
+const ones = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve',
+  'thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen']
+const tens = ['twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety']
+const wordNumber = `(?:${[...ones.slice(10), ...tens.map(word => `${word}(?:[ -](?:${ones.slice(1,10).join('|')}))?`), ...ones.slice(0,10)].join('|')})`
+const quantity = `(?:\\d+(?:\\.\\d+)?|${wordNumber})`
+const doseQuantity = `(${quantity})\\s*(${[...units.keys()].join('|')})\\b`
+const dosePattern = new RegExp(`^(.+?)\\s+${doseQuantity}(.*)$`, 'i')
+const extraDose = new RegExp(`\\b${doseQuantity}`, 'i')
+const spokenDoseRange = new RegExp(`\\b${quantity}\\s*(?:to|through|[–—]|\\s+-\\s+)\\s*${doseQuantity}`, 'i')
+const numericDoseRange = /\b\d+(?:\.\d+)?\s*-\s*\d/
+const durationPattern = new RegExp(`\\bfor\\s+(${quantity})\\s+(days?|weeks?|months?)\\b`, 'i')
+const todayOrder = /^(?:for\s+)?today(?:['’]s|s) prescription\b\s*[:,]?\s*(?:please\s+)?(?:prescribe\b[:\s]+)?(.*)$/i
+const orderLead = /^(?:please\s+)?(?:prescribe\b[:\s]+|prescription\s*:\s*|rx\s*:\s*|medication\s*:\s*)(.*)$/i
+const uncertainty = /\b(?:or|maybe|possibly|unclear|unconfirmed|not sure|if|consider|hold|do not|don't|previously|used to)\b/i
+
+function numericValue(value) {
+  if (/^\d/.test(value)) return value
+  const [first, last] = value.toLowerCase().split(/[ -]/)
+  return String(tens.includes(first) ? (tens.indexOf(first) + 2) * 10 + (last ? ones.indexOf(last) : 0) : ones.indexOf(first))
+}
+
+function prescriptionFrom(text, source) {
+  const parts = text.match(dosePattern)
+  const directionsText = parts?.[4] ?? ''
+  const uncertain = uncertainty.test(text) || spokenDoseRange.test(text) || numericDoseRange.test(text) ||
+    extraDose.test(directionsText) || /^\s*\//.test(directionsText)
+  const [, name = '', quantityText = '', unit = '', directions = ''] = uncertain ? [] : parts ?? []
+  const routeText = directions.match(/\b(?:by mouth|oral|orally|intranasal|topical)\b/i)?.[0] ?? ''
+  const route = /^(by mouth|orally)$/i.test(routeText) ? 'oral' : routeText
+  const frequency = directions.match(/\b(?:once daily|twice daily|once a day|twice a day|every day|every morning|every night|daily|at bedtime)\b/i)?.[0] ?? ''
+  const duration = directions.match(durationPattern)
+  const medication = name.replace(/[,;]\s*$/, '').trim().slice(0, 140)
+  const dose = quantityText && `${numericValue(quantityText)} ${units.get(unit.toLowerCase())}`
+  return {medication, dose, route, frequency, duration: duration ? `${numericValue(duration[1])} ${duration[2]}` : '', instructions:'', source}
+}
+
+function prescriptionClauses(text) {
+  const clauses = text.split(/\s*;\s*|\s+(?:and|then)\s+prescribe\s+|\s*,?\s+and\s+/i)
+  return clauses.length > 1 && clauses.every(clause => dosePattern.test(clause) && !uncertainty.test(clause)) ? clauses : [text]
+}
+
+export function localDraft(transcript) {
+  const note = Object.fromEntries(noteFields.map(field => [field, '']))
+  const prescriptions = []
+  const warnings = new Set()
+  for (const raw of transcript.split(/\n+|(?<=[.!?])\s+/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const order = line.match(todayOrder) ?? line.match(orderLead)
+    if (order) {
+      for (const clause of prescriptionClauses(order[1])) {
+        const item = prescriptionFrom(clause, line.slice(0, 800))
+        if (!item.medication || !item.dose || !item.route || !item.frequency) warnings.add('Verify incomplete medication fields against the transcript.')
+        prescriptions.push(item)
+      }
+      continue
+    }
+    const labeled = line.match(/^([a-z -]+):\s*(.+)$/i)
+    const section = sectionAliases.get(labeled?.[1].toLowerCase())
+    const inferred = spokenSections.find(([, pattern]) => pattern.test(line))?.[0]
+    const field = section ?? inferred ?? 'history'
+    const value = section ? labeled[2] : line
+    note[field] = [note[field], value].filter(Boolean).join('\n')
+  }
+
+  if (Object.values(note).some(value => value.length > 1_600)) warnings.add('Long note sections were shortened. The full transcript is available for review.')
+  if (prescriptions.length > 12) warnings.add('Only the first 12 prescription rows are shown. Check the full transcript.')
+  return {
+    note: Object.fromEntries(noteFields.map(field => [field, note[field].slice(0, 1_600)])),
+    prescriptions: prescriptions.slice(0, 12), warnings: [...warnings],
+    provider: 'local formatting',
+  }
+}

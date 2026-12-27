@@ -7,7 +7,7 @@ import {createApp} from './app.mjs'
 import {loadConfig} from './config.mjs'
 import {createLocalAdapters} from './local.mjs'
 
-const emptyNote = {history: '', findings: '', assessment: '', plan: '', followUp: ''}
+const emptyNote = {history: '', symptoms: '', findings: '', assessment: '', plan: '', followUp: ''}
 const prescription = {
   medication: 'Demo medication', dose: '25 mg', route: 'oral', frequency: 'daily',
   duration: '', instructions: '', source: 'Demo medication 25 mg oral daily.',
@@ -218,6 +218,84 @@ test('model medication fields require evidence at the exact word and dose bounda
   assert.equal(accepted.status, 200)
   assert.equal(accepted.payload.note, undefined)
   assert.equal(accepted.payload.prescriptions[0].dose, prescription.dose)
+})
+
+test('natural dictation separates symptoms and findings and captures two explicit orders', async t => {
+  const {client} = await harness(t)
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const orders = 'For today’s prescription, prescribe Demo tablet A five milligrams by mouth once daily for thirty days and Demo tablet B twenty-five milligrams oral twice daily for fourteen days.'
+  const transcript = [
+    'The patient reports mild dizziness. No chest pain.',
+    'Blood pressure today was one forty over ninety.',
+    orders,
+    'She previously took Demo tablet C. Do not restart it.',
+    'Prescribe Demo tablet D, five or ten milligrams. The dose is unconfirmed.',
+    'Prescribe Demo tablet E, five to ten milligrams by mouth daily.',
+    'Follow up in four weeks.',
+  ].join(' ')
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`, {method:'POST', data:{transcript}})
+  assert.equal(status,201)
+  const {note,prescriptions} = payload.draft
+  assert.equal(note.symptoms,'The patient reports mild dizziness.\nNo chest pain.')
+  assert.equal(note.findings,'Blood pressure today was one forty over ninety.')
+  assert.equal(note.followUp,'Follow up in four weeks.')
+  assert.match(note.history,/previously took Demo tablet C/)
+  assert.deepEqual(prescriptions.map(({medication,dose,route,frequency,duration}) => [medication,dose,route,frequency,duration]), [
+    ['Demo tablet A','5 mg','oral','once daily','30 days'],
+    ['Demo tablet B','25 mg','oral','twice daily','14 days'],
+    ['','','','',''],
+    ['','','','',''],
+  ])
+  assert.equal(prescriptions[0].source,orders)
+})
+
+test('wording suggestions leave the draft unchanged and exclude unsupported or dose changes', async t => {
+  const {client} = await harness(t,{providers:{
+    async draft() {
+      return {
+        note:{...emptyNote,symptoms:'She reports dizzy nuss.'}, prescriptions:[], warnings:[], provider:'bedrock-test',
+        corrections:[
+          {source:'dizzy nuss',replacement:'dizziness'},
+          {source:'five mg',replacement:'ten mg'},
+          {source:'No chest pain',replacement:'Chest pain'},
+          {source:'unseen text',replacement:'wording'},
+        ],
+      }
+    },
+  }})
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const transcript = 'She reports dizzy nuss. No chest pain. Prescribe Demo tablet five mg oral daily.'
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`, {method:'POST', data:{transcript}})
+  assert.equal(status,201)
+  assert.deepEqual(payload.draft.corrections,[{source:'dizzy nuss',replacement:'dizziness'}])
+  assert.equal(payload.draft.note.symptoms,'She reports dizzy nuss.')
+  assert.equal(payload.draft.transcript,transcript)
+  assert.equal(payload.draft.prescriptions[0].dose,'5 mg')
+})
+
+test('an explicit spoken dose can fill an incomplete model row using its transcript source', async t => {
+  const source = 'Demo tablet five milligrams by mouth once daily.'
+  const {client} = await harness(t,{providers:{
+    async draft() {
+      return {
+        note:emptyNote, warnings:[], provider:'bedrock-test',
+        prescriptions:[{medication:'Demo tablet', dose:'5 mg', route:'oral', frequency:'once daily', source}],
+      }
+    },
+  }})
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const transcript = `Prescribe ${source}`
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`, {method:'POST', data:{transcript}})
+  assert.equal(status,201)
+  assert.deepEqual(payload.draft.prescriptions[0], {
+    medication:'Demo tablet', dose:'5 mg', route:'oral', frequency:'once daily', duration:'', instructions:'', source:transcript,
+  })
 })
 
 test('failed model or foreign briefing source falls back to the correct visit context', async t => {

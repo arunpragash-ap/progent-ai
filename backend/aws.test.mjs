@@ -60,15 +60,15 @@ test('AWS storage refuses to read expired workspaces while TTL deletion is pendi
 })
 
 test('Bedrock receives one forced extraction schema with evidence and separate background', async () => {
-  const note = { history: 'No dizziness.\nBP log may be incomplete.', findings: '', assessment: '', plan: '', followUp: '' }
-  const parameters = { note, prescriptions: [], warnings: [] }
+  const note = { history: 'BP log may be incomplete.', symptoms: 'No dizziness.', findings: '', assessment: '', plan: '', followUp: '' }
+  const parameters = { note, prescriptions: [], warnings: [], corrections: [] }
   const input = { transcript: 'No dizziness. BP log may be incomplete.', context: [{ sourceId: 'last-note', text: 'Previous plan.' }] }
   const bedrock = {
     async converse(request) {
       assert.equal(request.modelId, 'global.amazon.nova-2-lite-v1:0')
       assert.deepEqual(request.toolConfig.toolChoice, { tool: { name: 'extract_visit_draft' } })
       const [{ toolSpec }] = request.toolConfig.tools
-      assert.deepEqual(toolSpec.inputSchema.json.required, ['note', 'prescriptions', 'warnings'])
+      assert.deepEqual(toolSpec.inputSchema.json.required, ['note', 'prescriptions', 'warnings', 'corrections'])
       assert.match(request.system[0].text, /exact contiguous excerpt/)
       assert.match(request.system[0].text, /negation, and uncertainty/)
       assert.deepEqual(JSON.parse(request.messages[0].content[0].text), {

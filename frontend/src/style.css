@@ -280,10 +280,12 @@ label .badge { margin-left: .13rem; }
 .data-table { border-spacing: 0; }
 .data-table :is(th,td) { padding: .29rem .32rem; }
 .data-table thead th { color: var(--subtle); background: #f1f6f6; white-space: nowrap; }
-.edit-note-table { min-width: 635px; table-layout: fixed; }
+.edit-note-table { table-layout: fixed; }
+.edit-note-table th { width: 6.5rem; background: #f1f6f6; vertical-align: top; }
 .edit-note-table td { vertical-align: top; }
 .edit-note-table label { font-size: .8rem; }
-.edit-note-table textarea { min-height: 54px; max-height: 8rem; field-sizing: content; padding: .29rem .4rem; font-size: .82rem; }
+.edit-note-table textarea { min-height: 32px; max-height: 8rem; field-sizing: content; padding: .29rem .4rem; font-size: .82rem; }
+.wording-suggestion { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin: .25rem 0; }
 .prescription-table { min-width: 440px; }
 .prescription-table tbody th { font-weight: 650; }
 .edit-prescription-table { min-width: 710px; }

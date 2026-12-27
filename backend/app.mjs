@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {loadConfig} from './config.mjs'
+import {localDraft,noteFields} from './dictation.mjs'
 import {seedWorkspace} from './seed.mjs'
 import {mockReportAttachments, mockReportBytes, mockReportObservations} from './mock-reports.mjs'
 
@@ -8,8 +9,9 @@ const clinicalRoles = ['doctor']
 const visitRoles = ['admin', 'doctor']
 const patientReaders = ['admin', 'doctor', 'lab']
 const labRoles = ['lab']
-const noteFields = ['history', 'findings', 'assessment', 'plan', 'followUp']
 const prescriptionFields = ['medication', 'dose', 'route', 'frequency', 'duration', 'instructions', 'source']
+const suggestionPhrase = /^[\p{L}]+(?:[ -][\p{L}]+){0,5}$/u
+const protectedSuggestionWords = /\b(?:no|not|deny|denies|denied|without|never|none|possible|possibly|maybe|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|mg|mcg|ml|daily|weekly|monthly|once|twice|oral|days?|weeks?|months?|positive|negative)\b/i
 const flags = ['normal', 'high', 'low', 'critical', 'unflagged']
 const timestamp = () => new Date().toISOString()
 
@@ -203,7 +205,6 @@ function validAttachment(bytes, mime) {
   return false
 }
 
-const emptyNote = () => Object.fromEntries(noteFields.map(field => [field, '']))
 const formatDate = value => value.slice(0, 10)
 const recency = (first, second) => second.date.localeCompare(first.date) || second.createdAt.localeCompare(first.createdAt)
 
@@ -239,7 +240,7 @@ function retrieveContext(state, visit, templates) {
   return [
     ...priorNotes.slice(0, 2).map(note => ({
       sourceId: note.id, kind:'approved note', label:'Approved visit note', date:note.date, visitId:note.visitId,
-      text: [note.assessment, note.history, note.plan, note.followUp].filter(Boolean).join(' ').slice(0, 850) || 'Prior approved note is available.',
+      text: [note.assessment, note.history, note.symptoms, note.findings, note.plan, note.followUp].filter(Boolean).join(' ').slice(0, 850) || 'Prior approved note is available.',
     })),
     ...previousPrescriptions.filter(item => item.visitId === lastPrescriptionVisit).slice(0, 2).map(item => ({
       sourceId:item.id, kind:'prescription', label:'Approved prescription', date:item.date, visitId:item.visitId,
@@ -314,8 +315,17 @@ function verifiedDraft(generated, transcript) {
       return [field, item[field]]
     }))
   })
+  const corrections = []
+  for (const candidate of Array.isArray(generated.corrections) ? generated.corrections.slice(0, 8) : []) {
+    const {source, replacement} = candidate ?? {}
+    if (typeof source !== 'string' || typeof replacement !== 'string' || source.length > 80 || replacement.length > 80 ||
+        source === replacement || !suggestionPhrase.test(source) || !suggestionPhrase.test(replacement) ||
+        protectedSuggestionWords.test(source) || protectedSuggestionWords.test(replacement) || !includesExcerpt(transcript, source) ||
+        transcript.indexOf(source) !== transcript.lastIndexOf(source) || corrections.some(item => item.source === source)) continue
+    corrections.push({source, replacement})
+  }
   return {
-    note, prescriptions,
+    note, prescriptions, corrections,
     warnings: [...new Set([
       ...warnings,
       ...(Array.isArray(generated.warnings) ? generated.warnings.slice(0, 12)
@@ -325,42 +335,30 @@ function verifiedDraft(generated, transcript) {
   }
 }
 
-const sectionAliases = new Map([
-  ['history', 'history'], ['symptoms', 'history'], ['findings', 'findings'], ['exam', 'findings'],
-  ['assessment', 'assessment'], ['plan', 'plan'], ['follow-up', 'followUp'], ['follow up', 'followUp'],
-])
-
-function localDraft(transcript) {
-  const note = emptyNote()
-  const prescriptions = []
-  const warnings = []
-  for (const raw of transcript.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
-    const line = raw.trim()
-    if (!line) continue
-    const split = line.match(/^([a-z -]+):\s*(.+)$/i)
-    const label = split?.[1]?.toLowerCase()
-    const spokenPrescription = line.match(/^prescribe\s+(.+)$/i)
-    if (spokenPrescription || ['prescription', 'rx', 'medication'].includes(label)) {
-      const text = (spokenPrescription?.[1] ?? split[2]).slice(0, 480)
-      const parts = text.match(/^(.+?)\s+(\d+(?:\.\d+)?\s*(?:mcg|mg|g|ml))\s+(by mouth|oral|intranasal|topical)?\s*(once daily|twice daily|every morning|every night|daily)?(?:\s+for\s+(\d+\s+(?:day|week|month)s?))?/i)
-      const [, medication = '', dose = '', route = '', frequency = '', duration = ''] = parts ?? []
-      prescriptions.push({medication: medication.slice(0, 140), dose, route, frequency, duration, instructions: '', source: line.slice(0, 800)})
-      if (!medication || !dose || !route || !frequency) warnings.push('Verify incomplete medication fields against the transcript.')
-      continue
-    }
-    const key = sectionAliases.get(label)
-    if (!key) warnings.push('An unlabelled excerpt was placed in History. Review its placement.')
-    const field = key ?? 'history'
-    const value = key ? split[2] : line
-    note[field] = [note[field], value].filter(Boolean).join('\n')
+function fillExplicitPrescriptionFields(result, transcript) {
+  const local = localDraft(transcript)
+  const explicit = local.prescriptions.filter(item => item.medication)
+  if (!explicit.length) return
+  const proposed = result.prescriptions.filter(item => item.medication)
+  if (!proposed.length) {
+    result.prescriptions = local.prescriptions
+    result.warnings.push(...local.warnings)
+    return
   }
 
-  // Keep the complete transcript available even if a fallback field needs a shorter excerpt.
-  if (Object.values(note).some(value => value.length > 1_600)) warnings.push('Long note sections were shortened. The full transcript is available for review.')
-  return {
-    note: Object.fromEntries(noteFields.map(field => [field, note[field].slice(0, 1_600)])),
-    prescriptions: prescriptions.slice(0, 12), warnings: [...new Set(warnings)],
-    provider: 'local formatting',
+  for (const item of explicit) {
+    const sameMedication = entry => normalizeEvidence(entry.medication) === normalizeEvidence(item.medication)
+    const matches = proposed.filter(sameMedication)
+    if (matches.length === 0 && result.prescriptions.length < 12) result.prescriptions.push(item)
+    if (matches.length !== 1 || explicit.filter(sameMedication).length !== 1) continue
+    const [row] = matches
+    if (!sameEvidence(item.source, row.source)) continue
+    for (const key of ['dose', 'route', 'frequency', 'duration']) {
+      if (!row[key] && item[key]) {
+        row[key] = item[key]
+        row.source = item.source
+      }
+    }
   }
 }
 
@@ -688,6 +686,7 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
           }
         }
 
+        if (result) fillExplicitPrescriptionFields(result, transcript)
         result ??= localDraft(transcript)
         if (failure) result.warnings.unshift(failure)
         const draft = {

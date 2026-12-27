@@ -1,5 +1,5 @@
 import {createApp} from './app.mjs'
-import {createAwsAdapters,createAwsSpeechProvider} from './aws.mjs'
+import {createAwsAdapters,createAwsModelProviders,createAwsSpeechProvider} from './aws.mjs'
 import {loadConfig} from './config.mjs'
 import {createLocalAdapters} from './local.mjs'
 import {createNvidiaExtractor} from './nvidia.mjs'
@@ -16,6 +16,9 @@ export async function createRuntime({env = process.env, clients} = {}) {
   const providers = {...adapters.providers, extractReport:createNvidiaExtractor(env)}
   if (storageProvider === 'local' && config.speechProvider === 'aws-transcribe') {
     Object.assign(providers, await createAwsSpeechProvider(env, clients?.transcribe))
+  }
+  if (storageProvider === 'local' && config.aiProvider === 'bedrock') {
+    Object.assign(providers, await createAwsModelProviders(env, clients?.bedrock))
   }
   return createApp({store:adapters.store, providers, config})
 }

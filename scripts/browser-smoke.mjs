@@ -11,7 +11,7 @@ import {createLocalAdapters} from '../backend/local.mjs'
 
 const directory = await mkdtemp(join(tmpdir(), 'rounds-browser-'))
 const inProcess = process.env.ROUNDS_IN_PROCESS === '1'
-const recap = 'History: The fictional patient brought a home blood pressure log.\nAssessment: Hypertension follow-up.\nPlan: Review the log at the next visit.\nPrescription: Demo medication A 5 mg oral once daily for 14 days.'
+const recap = 'History: The fictional patient brought a home blood pressure log.\nSymptoms: No chest pain.\nFindings: Blood pressure was recorded.\nAssessment: Hypertension follow-up.\nPlan: Review the log at the next visit.\nFor today’s prescription, prescribe Demo medication A five milligrams oral once daily for fourteen days.'
 let base = process.env.ROUNDS_BROWSER_URL
 let instance
 let browser
@@ -194,6 +194,14 @@ try {
   await page.getByText('4.1', {exact:false}).first().waitFor()
   const transcript = page.getByLabel('Current transcript')
   if (inProcess) {
+    await transcript.fill('Symptoms: No chest pain.')
+    await page.getByRole('button',{name:'Draft note',exact:true}).click()
+    const manualMedication = page.getByRole('textbox',{name:'Medication for item 1'})
+    await manualMedication.fill('Fictional manual entry')
+    assert.equal(await manualMedication.inputValue(),'Fictional manual entry')
+    await page.getByLabel('Note decision').selectOption('discard')
+    await page.getByRole('button',{name:'Save review',exact:true}).click()
+    await transcript.fill('')
     await page.getByRole('button', {name:'Start recording',exact:true}).click()
     await page.getByRole('button', {name:/Stop recording.*0:01/}).click().catch(async error => {
       throw new Error(await page.locator('#scribe').innerText(), {cause:error})
@@ -206,6 +214,8 @@ try {
   }
   await page.getByRole('button', {name:'Draft note',exact:true}).click()
   await page.getByLabel('Note decision').selectOption('approve')
+  assert.equal(await page.getByLabel('Symptoms',{exact:true}).inputValue(),'No chest pain.')
+  assert.equal(await page.getByLabel('Findings',{exact:true}).inputValue(),'Blood pressure was recorded.')
   await page.getByLabel('Plan',{exact:true}).fill('Review the log at the next fictional follow-up.')
   assert.equal(await page.getByLabel('Medication for item 1').inputValue(),'Demo medication A')
   await page.getByLabel('Dose for item 1').fill('7 mg')

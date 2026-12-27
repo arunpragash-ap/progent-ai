@@ -5,12 +5,13 @@ import {requests,errorMessage} from './api'
 import {audioSupported,beginAudio,recordingLimit} from './audio'
 import {Badge,Empty,NoteCard,Panel,PrescriptionList,ReportCards,Status,displayDate,sortVisits,useDialogStatus} from './components'
 import {blankPrescription,noteLabels,prescriptionLabels} from './types'
-import type {Brief,Config,Draft,NoteFields,PatientDetail,PrescriptionFields,ReviewDecision,Visit} from './types'
+import type {Brief,Config,Draft,NoteFields,PatientDetail,PrescriptionFields,ReviewDecision,Visit,WordingSuggestion} from './types'
 
 const TrendPanel = lazy(() => import('./trend'))
 
 const demoTranscript = [
   'History: Here for a scheduled blood pressure follow-up.',
+  'Symptoms: No dizziness or chest pain today.',
   'Findings: Blood pressure readings were reviewed at this visit.',
   'Assessment: Hypertension follow-up.',
   'Plan: Review the pending lab result when it is available.',
@@ -18,9 +19,11 @@ const demoTranscript = [
   'Follow-up: Bring the blood pressure log to the next visit.',
 ].join('\n')
 
-function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => void}) {
+function StructuredReview({draft,regenerating,onCorrect,onReviewed}: {
+  draft: Draft; regenerating: boolean; onCorrect: (suggestion: WordingSuggestion) => void; onReviewed: () => void
+}) {
   const [note,setNote] = useState(draft.note)
-  const [prescriptions,setPrescriptions] = useState(draft.prescriptions)
+  const [prescriptions,setPrescriptions] = useState(draft.prescriptions.length ? draft.prescriptions : [{...blankPrescription}])
   const [noteDecision,setNoteDecision] = useState<ReviewDecision>('approve')
   const [prescriptionDecision,setPrescriptionDecision] = useState<ReviewDecision>('discard')
   const status = useDialogStatus()
@@ -33,7 +36,7 @@ function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => v
 
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (isApprovingPrescription && missing) return
+    if (regenerating || (isApprovingPrescription && missing)) return
     status.reset()
     status.setBusy(true)
     try {
@@ -49,20 +52,29 @@ function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => v
   return <form className="review-form stack" onSubmit={review}>
     <Panel title="Review draft" action={<Badge tone="info">{draft.provider}</Badge>}>
       {!!draft.warnings?.length && <aside className="notice notice-warning"><strong>Review needed</strong><ul>{draft.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul></aside>}
+      {!!draft.corrections?.length && <details className="disclosure" open>
+        <summary>Suggested wording</summary>
+        <ul className="plain-list">{draft.corrections.map(suggestion => <li className="wording-suggestion" key={suggestion.source}>
+          <span><s>{suggestion.source}</s> → <strong>{suggestion.replacement}</strong></span>
+          <button type="button" className="button subtle compact" disabled={status.busy || regenerating}
+            onClick={() => onCorrect(suggestion)}>Use wording and redraft</button>
+        </li>)}</ul>
+      </details>}
       <div className="table-scroll">
         <table className="data-table edit-note-table">
-          <thead><tr>{Object.entries(noteLabels).map(([key,label]) =>
-            <th scope="col" key={key}><label htmlFor={`review-${key}`}>{label}</label></th>
-          )}</tr></thead>
-          <tbody><tr>{Object.keys(noteLabels).map(key =>
-            <td key={key}><textarea id={`review-${key}`} rows={2} value={note[key as keyof NoteFields] || ''} onChange={event => setNote({...note,[key]:event.target.value})}/></td>
-          )}</tr></tbody>
+          <tbody>{Object.entries(noteLabels).map(([key,label]) => <tr key={key}>
+            <th scope="row"><label htmlFor={`review-${key}`}>{label}</label></th>
+            <td><textarea id={`review-${key}`} rows={1} value={note[key as keyof NoteFields] || ''}
+              disabled={regenerating} onChange={event => setNote({...note,[key]:event.target.value})}/></td>
+          </tr>)}</tbody>
         </table>
       </div>
     </Panel>
     <Panel title="Prescription draft" action={<button type="button" className="button subtle compact"
-      onClick={() => setPrescriptions(previous => [...previous,{...blankPrescription}])}>Add item</button>}>
-      {prescriptions.length === 0 ? <Empty>No prescription fields were captured.</Empty> : <div className="table-scroll">
+      disabled={regenerating || prescriptions.length >= 12}
+      onClick={() => setPrescriptions(previous => [...previous,{...blankPrescription}])}>Add medication</button>}>
+      {!draft.prescriptions.length && <p className="inline-note">No prescription was captured. Enter a medication below if needed.</p>}
+      <div className="table-scroll">
         <table className="data-table edit-prescription-table">
           <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}
             <th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
@@ -73,14 +85,14 @@ function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => v
               return <td key={key}><input aria-label={`${label} for item ${index + 1}`}
                 aria-invalid={required && !item[field].trim() ? true : undefined}
                 placeholder={required ? 'Verify' : undefined} required={isApprovingPrescription && required}
-                value={item[field]} onChange={event => editPrescription(index,field,event.target.value)}/></td>
+                disabled={regenerating} value={item[field]} onChange={event => editPrescription(index,field,event.target.value)}/></td>
             })}
             <td>{item.source ? <details className="rx-evidence"><summary>Transcript</summary><p>{item.source}</p></details> : '—'}</td>
-            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`}
+            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`} disabled={regenerating}
               onClick={() => setPrescriptions(previous => previous.filter((_,position) => position !== index))}>Remove</button></td>
           </tr>)}</tbody>
         </table>
-      </div>}
+      </div>
       {isApprovingPrescription && missing && <p className="inline-note">Confirm missing medication, dose, route, or frequency before approval.</p>}
       <Status error={status.error}/>
       <div className="review-actions">
@@ -90,7 +102,7 @@ function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => v
         {!!prescriptions.length && <label>Prescription decision<select value={prescriptionDecision} onChange={event => setPrescriptionDecision(event.target.value as ReviewDecision)}>
           <option value="discard">Discard prescription draft</option><option value="approve">Approve prescription draft</option>
         </select></label>}
-        <button className="button primary compact" disabled={status.busy || (isApprovingPrescription && missing)}>
+        <button className="button primary compact" disabled={status.busy || regenerating || (isApprovingPrescription && missing)}>
           {status.busy ? 'Saving review…' : 'Save review'}
         </button>
       </div>
@@ -172,12 +184,21 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
     }
   }
 
-  async function generate() {
+  async function generate(suggestion?: WordingSuggestion) {
     setError('')
     setCompleted('')
     setWorking('Preparing draft…')
     try {
-      const result = await requests.draft(visit.id,rawTranscript || transcript,transcript)
+      const original = rawTranscript || transcript
+      const edited = suggestion ? transcript.replace(suggestion.source, () => suggestion.replacement) : transcript
+      if (suggestion && draft) {
+        await requests.review(draft.id,'discard','discard',draft.note,[])
+        if (!mounted.current) return
+        setDraft(undefined)
+        setRawTranscript(original)
+        setTranscript(edited)
+      }
+      const result = await requests.draft(visit.id,original,edited)
       if (mounted.current) setDraft(result.draft)
     } catch (error) {
       if (mounted.current) setError(errorMessage(error))
@@ -197,7 +218,8 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
       onClick={() => void generate()}>{working || 'Draft note'}</button>
   </div>
 
-  const review = draft && <StructuredReview key={draft.id} draft={draft} onReviewed={() => {
+  const review = draft && <StructuredReview key={draft.id} draft={draft} regenerating={!!working}
+    onCorrect={suggestion => void generate(suggestion)} onReviewed={() => {
     setDraft(undefined)
     setTranscript('')
     setRawTranscript('')
@@ -209,7 +231,7 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
     <Panel title="Visit scribe" action={<Badge tone="info">Doctor review</Badge>}>
       {toolbarSlot ? createPortal(toolbar,toolbarSlot) : toolbar}
       {!voiceUsable && <p className="inline-note">{voiceConfigured ? 'Microphone capture requires a supported browser and HTTPS.' : 'Paste a recap or try the sample. Transcribe enables recording.'}</p>}
-      <label className="stack-label">Current transcript<textarea rows={4} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={!!working || !!draft} placeholder="History, findings, assessment and plan…"/></label>
+      <label className="stack-label">Current transcript<textarea rows={4} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={!!working || !!draft} placeholder="History, symptoms, findings, assessment and plan…"/></label>
       {rawTranscript && rawTranscript !== transcript && <details className="disclosure"><summary>Original transcript</summary><p className="transcript-text">{rawTranscript}</p></details>}
       <Status error={error} success={completed}/>
     </Panel>

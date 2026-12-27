@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 
+- Split Symptoms from Findings in visit notes. Recognize explicit spoken prescriptions and clear spoken dose quantities in the local formatter. Keep a manual medication row available when extraction returns none, and show Bedrock wording suggestions for confirmation before redrafting.
 - Enabled optional Amazon Transcribe for local previews with file storage and an existing AWS CLI profile.
 - Added a local NVIDIA credential check against the fictional lipid report. The checker distinguishes service unavailability from authentication errors.
 - Configured GitHub Actions to publish the tested image to GitHub Container Registry. ECS can pull it by digest using a scoped registry secret.

@@ -78,6 +78,17 @@ PORT=4174 DATA_DIR=.local-data/voice-preview AWS_PROFILE=default \
 
 Open <http://127.0.0.1:4174>, sign in as Doctor, open a visit, and grant microphone access when starting a fictional recap. The Chrome or Brave desktop browser can access the microphone on loopback. Use HTTPS for a hosted link. [AWS SDK login credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-login-credentials.html)
 
+To test Bedrock's structured review and wording suggestions in the same local preview, install both clients and start the server with both providers enabled. Doctor confirmation applies proposed transcript wording and generates a fresh draft.
+
+```sh
+npm install --no-save --package-lock=false \
+  @aws-sdk/client-transcribe-streaming@3.1192.0 @aws-sdk/client-bedrock-runtime@3.1192.0
+PORT=4174 DATA_DIR=.local-data/voice-preview AWS_PROFILE=default \
+  SPEECH_PROVIDER=aws-transcribe TRANSCRIBE_REGION=ap-south-1 \
+  AI_PROVIDER=bedrock BEDROCK_REGION=ap-south-1 \
+  BEDROCK_MODEL_ID=global.amazon.nova-2-lite-v1:0 npm start
+```
+
 ## 3. Create the NVIDIA key for report images
 
 If you already have keys exported in your shell or in the ignored `.env`, run `npm run check:nvidia` from the project root. It sends the bundled fictional lipid report to the NVIDIA-hosted model and reports each variable name, HTTP status, and whether the expected field was extracted. Use a passing key for the `apiKey` secret. If NVIDIA returns HTTP 503, the key's status is unverified. You can deploy with `ImageExtractionProvider=mock` and retest later. The checker keeps key values and model responses out of its output.
