@@ -233,6 +233,7 @@ test('natural dictation separates symptoms and findings and captures two explici
     'She previously took Demo tablet C. Do not restart it.',
     'Prescribe Demo tablet D, five or ten milligrams. The dose is unconfirmed.',
     'Prescribe Demo tablet E, five to ten milligrams by mouth daily.',
+    'Prescribe Demo tablet F, five milligrams by mouth, not daily.',
     'Follow up in four weeks.',
   ].join(' ')
   const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`, {method:'POST', data:{transcript}})
@@ -245,6 +246,7 @@ test('natural dictation separates symptoms and findings and captures two explici
   assert.deepEqual(prescriptions.map(({medication,dose,route,frequency,duration}) => [medication,dose,route,frequency,duration]), [
     ['Demo tablet A','5 mg','oral','once daily','30 days'],
     ['Demo tablet B','25 mg','oral','twice daily','14 days'],
+    ['','','','',''],
     ['','','','',''],
     ['','','','',''],
   ])
@@ -290,6 +292,19 @@ test('an unpunctuated spoken recap maps findings, symptoms, orders and follow-up
   assert.equal(payload.draft.note.followUp,'follow up in four weeks')
   assert.match(payload.draft.note.history,/previously took Demo medication B/)
   assert.deepEqual(payload.draft.prescriptions.map(item => [item.medication,item.dose,item.duration]),[['Demo medication A','5 mg','30 days']])
+})
+
+test('a prescription with an omitted dose retains the medication and spoken directions', async t => {
+  const {client} = await harness(t)
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const transcript = 'For today’s prescription, prescribe Demo tablet A by mouth once daily for thirty days.'
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`,{method:'POST',data:{transcript}})
+  assert.equal(status,201)
+  assert.deepEqual(payload.draft.prescriptions,[{
+    medication:'Demo tablet A',dose:'',route:'oral',frequency:'once daily',duration:'30 days',instructions:'',source:transcript,
+  }])
 })
 
 test('a refreshed same-visit draft replaces its pending version atomically', async t => {

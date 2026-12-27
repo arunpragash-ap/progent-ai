@@ -30,9 +30,13 @@ const extraDose = new RegExp(`\\b${doseQuantity}`, 'i')
 const spokenDoseRange = new RegExp(`\\b${quantity}\\s*(?:to|through|[–—]|\\s+-\\s+)\\s*${doseQuantity}`, 'i')
 const numericDoseRange = /\b\d+(?:\.\d+)?\s*-\s*\d/
 const durationPattern = new RegExp(`\\bfor\\s+(${quantity})\\s+(days?|weeks?|months?)\\b`, 'i')
+const routePattern = /\b(?:by mouth|oral|orally|intranasal|topical)\b/i
+const frequencyPattern = /\b(?:once daily|twice daily|once a day|twice a day|once per day|twice per day|every day|every morning|every night|daily|at bedtime)\b/i
+const trailingQuantity = new RegExp(`\\b${quantity}\\s*$`, 'i')
+const medicationName = /^[\p{L}][\p{L}\d'’+-]*(?:[ -][\p{L}\d'’+-]+){0,5}$/u
 const todayOrder = /^(?:for\s+)?today(?:['’]s|s) prescription\b\s*[:,]?\s*(?:please\s+)?(?:prescribe\b[:\s]+)?(.*)$/i
 const orderLead = /^(?:please\s+)?(?:prescribe\b[:\s]+|prescription\s*:\s*|rx\s*:\s*|medication\s*:\s*)(.*)$/i
-const uncertainty = /\b(?:or|maybe|possibly|unclear|unconfirmed|not sure|if|consider|hold|do not|don't|previously|used to)\b/i
+const uncertainty = /\b(?:or|maybe|possibly|unclear|unconfirmed|not|never|if|unless|except|consider|hold|don't|previously|used to|as needed|prn)\b/i
 
 function numericValue(value) {
   if (/^\d/.test(value)) return value
@@ -44,13 +48,19 @@ function prescriptionFrom(text, source) {
   const parts = text.match(dosePattern)
   const directionsText = parts?.[4] ?? ''
   const uncertain = uncertainty.test(text) || spokenDoseRange.test(text) || numericDoseRange.test(text) ||
-    extraDose.test(directionsText) || /^\s*\//.test(directionsText)
-  const [, name = '', quantityText = '', unit = '', directions = ''] = uncertain ? [] : parts ?? []
-  const routeText = directions.match(/\b(?:by mouth|oral|orally|intranasal|topical)\b/i)?.[0] ?? ''
-  const route = /^(by mouth|orally)$/i.test(routeText) ? 'oral' : routeText
-  const frequency = directions.match(/\b(?:once daily|twice daily|once a day|twice a day|every day|every morning|every night|daily|at bedtime)\b/i)?.[0] ?? ''
+    extraDose.test(directionsText) || /^\s*\//.test(directionsText) || /\b(?:point|hundred|thousand|and)\s*$/i.test(parts?.[1] ?? '')
+  const directions = uncertain ? '' : text
+  const routeMatch = directions.match(routePattern)
+  const frequencyMatch = directions.match(frequencyPattern)
   const duration = directions.match(durationPattern)
-  const medication = name.replace(/[,;]\s*$/, '').trim().slice(0, 140)
+  const routeText = routeMatch?.[0] ?? ''
+  const route = /^(by mouth|orally)$/i.test(routeText) ? 'oral' : routeText
+  const frequency = frequencyMatch?.[0] ?? ''
+  const directionStart = Math.min(routeMatch?.index ?? Infinity, frequencyMatch?.index ?? Infinity, duration?.index ?? Infinity)
+  const nameEnd = Math.min(parts?.[1]?.length ?? directions.length, directionStart)
+  const name = directions.slice(0,nameEnd).replace(/[,.!?;]+\s*$/, '').trim()
+  const medication = parts || (medicationName.test(name) && !trailingQuantity.test(name)) ? name.slice(0,140) : ''
+  const [, , quantityText = '', unit = ''] = uncertain ? [] : parts ?? []
   const dose = quantityText && `${numericValue(quantityText)} ${units.get(unit.toLowerCase())}`
   return {medication, dose, route, frequency, duration: duration ? `${numericValue(duration[1])} ${duration[2]}` : '', instructions:'', source}
 }
@@ -84,7 +94,7 @@ export function localDraft(transcript) {
     if (order) {
       for (const clause of prescriptionClauses(order[1])) {
         const item = prescriptionFrom(clause, line.slice(0, 800))
-        if (!item.medication || !item.dose || !item.route || !item.frequency) warnings.add('Verify incomplete medication fields against the transcript.')
+        if (!item.medication || !item.dose || !item.route || !item.frequency) warnings.add('Some prescription details could not be captured. Check the transcript before approval.')
         prescriptions.push(item)
       }
       continue

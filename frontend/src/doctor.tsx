@@ -77,8 +77,8 @@ function StructuredReview({review,busy,stale,saving,error,onEdit,onCorrect,onRev
         const row = blankMedication(`manual-${++manualId.current}`)
         onEdit(previous => ({...previous,medications:[...previous.medications,row]}))
       }}>Add medication</button>}>
-      {!draft.prescriptions.length && <p className="inline-note">No prescription was captured. Enter a medication below if needed.</p>}
-      <div className="table-scroll">
+      {!medications.length && <p className="inline-note">No prescription details were captured. Use Add medication to enter a row.</p>}
+      {!!medications.length && <div className="table-scroll">
         <table className="data-table edit-prescription-table">
           <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}
             <th scope="col">Source</th><th scope="col" aria-label="Actions"/></tr></thead>
@@ -87,17 +87,17 @@ function StructuredReview({review,busy,stale,saving,error,onEdit,onCorrect,onRev
               const field = key as keyof typeof prescriptionLabels
               const required = ['medication','dose','route','frequency'].includes(field)
               return <td key={key}><input aria-label={`${label} for item ${index + 1}`}
-                aria-invalid={required && !item[field].trim() ? true : undefined}
-                placeholder={required ? 'Verify' : undefined} required={isApprovingPrescription && required}
+                aria-invalid={isApprovingPrescription && required && !item[field].trim() ? true : undefined}
+                required={isApprovingPrescription && required}
                 disabled={busy} value={item[field]} onChange={event => editPrescription(id,field,event.target.value)}/></td>
             })}
-            <td>{item.source ? <details className="rx-evidence"><summary>Transcript</summary><p>{item.source}</p></details> : '—'}</td>
-            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`} disabled={busy}
+            <td>{item.source ? <details className="rx-evidence"><summary aria-label={`Transcript for item ${index + 1}`}>View</summary><p>{item.source}</p></details> : '—'}</td>
+            <td><button type="button" className="button compact text-button rx-remove" aria-label={`Remove medication ${index + 1}`} disabled={busy}
               onClick={() => onEdit(previous => ({...previous,medications:previous.medications.filter(row => row.id !== id),
-                removed:generated ? [...previous.removed,generated] : previous.removed}))}>Remove</button></td>
+                removed:generated ? [...previous.removed,generated] : previous.removed}))}>×</button></td>
           </tr>)}</tbody>
         </table>
-      </div>
+      </div>}
       {isApprovingPrescription && missing && <p className="inline-note">Confirm missing medication, dose, route, or frequency before approval.</p>}
       {isApprovingPrescription && tooMany && <p className="inline-note">Remove rows until there are at most 12 medications.</p>}
       {stale && <p className="inline-note">Update the draft with the current transcript before saving.</p>}

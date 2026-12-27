@@ -316,7 +316,7 @@ function verifiedDraft(generated, transcript) {
     return Object.fromEntries(prescriptionFields.map(field => {
       if (field === 'source') return [field, source]
       if (item[field] && !sameEvidence(source, item[field])) {
-        warnings.push(`Verify the dictated ${field}.`)
+        warnings.push(`The transcript does not support the suggested ${field}.`)
         return [field, '']
       }
       return [field, item[field]]
