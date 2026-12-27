@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react'
 import type {FormEvent} from 'react'
 import {base64,errorMessage,requests} from './api'
-import {Badge,Empty,Panel,ReportCards,RoleBadge,Status,displayDate,displayTime,sortVisits,today,useDialogStatus} from './components'
-import type {AuditEvent,Observation,ObservationFlag,Patient,PatientDetail,Report,ReportTemplate,Visit} from './types'
+import {Badge,Empty,ImagePreview,Panel,ReportCards,RoleBadge,Status,displayDate,displayTime,sortVisits,today,useDialogStatus} from './components'
+import type {Attachment,AuditEvent,Observation,ObservationFlag,Patient,PatientDetail,Report,ReportTemplate,Visit} from './types'
 
 type Profile = Pick<Patient,'name'|'dateOfBirth'|'sex'>
 
@@ -88,7 +88,10 @@ function makeObservation(fieldId: string,unit: string): Observation {
   return {fieldId,value:'',unit,referenceRange:'',flag:'unflagged'}
 }
 
-function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes}: {templates: ReportTemplate[]; visit: Visit; revising?: Report; onSaved: () => void; onCancel?: () => void; attachmentBytes: number}) {
+function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes,attachments,imageExtractionProvider}: {
+  templates:ReportTemplate[]; visit:Visit; revising?:Report; onSaved:()=>void; onCancel?:()=>void;
+  attachmentBytes:number; attachments:Attachment[]; imageExtractionProvider:string
+}) {
   const [templateId,setTemplateId] = useState(revising?.templateId || templates[0]?.id || '')
   const template = templates.find(item => item.id === templateId)
   const [state,setState] = useState<Report['status']>(revising?.status || 'reported')
@@ -98,13 +101,52 @@ function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes}:
   const [files,setFiles] = useState<File | null>(null)
   const [fileKey,setFileKey] = useState(0)
   const [attachmentId,setAttachmentId] = useState(revising?.attachmentId || '')
+  const [preview,setPreview] = useState('')
+  const [extraction,setExtraction] = useState('')
+  const [reviewedExtraction,setReviewedExtraction] = useState(false)
+  const source = attachments.find(item => item.id === attachmentId)
+  const imageSelected = files ? files.type.startsWith('image/') : source?.mime.startsWith('image/')
+  const canExtract = imageExtractionProvider === 'nvidia' ? imageSelected : imageExtractionProvider === 'mock' && !files && !!source?.fixture
   const status = useDialogStatus()
   const fileLimit = new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(attachmentBytes / 1_000_000) + ' MB'
+
+  useEffect(() => {
+    if (!files?.type.startsWith('image/')) {
+      setPreview('')
+      return
+    }
+    const url = URL.createObjectURL(files)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  },[files])
+
+  async function extract() {
+    if (!template || !canExtract) return
+    status.reset()
+    status.setBusy(true)
+    try {
+      if (files && files.size > attachmentBytes) throw new Error('Choose an image under ' + fileLimit + '.')
+      const image = files ? {base64:base64(new Uint8Array(await files.arrayBuffer())),mime:files.type} : {attachmentId}
+      const result = await requests.extractReport(visit.id,{templateId,...image})
+      if (!result.observations.length) throw new Error('No matching values were found. Enter the printed results manually.')
+      setObservations(previous => {
+        const suggestions = result.observations.filter(item => !previous.some(value => value.fieldId === item.fieldId && String(value.value).trim()))
+        return [...previous.filter(item => !suggestions.some(suggestion => suggestion.fieldId === item.fieldId)), ...suggestions]
+      })
+      setExtraction(result.provider)
+      setReviewedExtraction(false)
+      status.setSuccess('Suggestions loaded. Existing values were kept. Compare them with the source report.')
+    } catch (error) {
+      status.setError(errorMessage(error))
+    } finally {
+      status.setBusy(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     status.reset()
-    if (!template) return
+    if (!template || (extraction && !reviewedExtraction)) return
     status.setBusy(true)
     try {
       let chosen = attachmentId
@@ -127,6 +169,8 @@ function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes}:
       setAttachmentId('')
       setFiles(null)
       setFileKey(value => value + 1)
+      setExtraction('')
+      setReviewedExtraction(false)
       status.setSuccess('Report saved and available on the visit.')
       onSaved()
     } catch (error) {
@@ -144,6 +188,21 @@ function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes}:
       <label>Status<select value={state} onChange={event => setState(event.target.value as Report['status'])}><option value="reported">Reported</option><option value="pending">Pending</option></select></label>
       <label>Collection date<input type="date" value={collectedAt} onChange={event => setCollectedAt(event.target.value)}/></label>
       <label>Reported date<input type="date" value={reportedAt} disabled={state === 'pending'} onChange={event => setReportedAt(event.target.value)}/></label>
+      <div className="span-2 source-entry stack">
+        <label className="file-label">Source report <span>Optional PDF, PNG, JPEG or WebP under {fileLimit}</span>
+          <input key={fileKey} type="file" disabled={status.busy} accept="application/pdf,image/png,image/jpeg,image/webp"
+            onChange={event => {setFiles(event.target.files?.[0] || null);setReviewedExtraction(false)}}/>
+        </label>
+        <div className="button-row compact-actions">
+          {preview && files ? <ImagePreview name={files.name} src={preview}/> :
+            source?.mime.startsWith('image/') ? <ImagePreview name={source.name} src={requests.attachment(source.id,true)} download={requests.attachment(source.id)}/> :
+            attachmentId && <a className="text-link" href={requests.attachment(attachmentId)} target="_blank" rel="noreferrer">Open attached source ↗</a>}
+          {canExtract && <button type="button" className="button compact subtle" disabled={status.busy} onClick={() => void extract()}>
+            {status.busy ? 'Working…' : 'Extract fields from image'}
+          </button>}
+          {extraction && <Badge tone="info">{extraction === 'mock fixture' ? 'Mock extraction' : 'NVIDIA extraction'}</Badge>}
+        </div>
+      </div>
       <div className="span-2 observation-list">
         {template.fields.map(field => {
           const observation = observations.find(item => item.fieldId === field.id) || makeObservation(field.id,field.units[0] || '')
@@ -170,26 +229,28 @@ function ReportForm({templates,visit,revising,onSaved,onCancel,attachmentBytes}:
           </fieldset>
         })}
       </div>
-      <label className="span-2 file-label">Source report <span>Optional PDF, PNG, JPEG or WebP under {fileLimit}</span>
-        <input key={fileKey} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" onChange={event => setFiles(event.target.files?.[0] || null)}/>
-      </label>
-      {attachmentId && <a className="text-link span-2" href={requests.attachment(attachmentId)} target="_blank" rel="noreferrer">Open attached source ↗</a>}
+      {extraction && <label className="span-2 extraction-confirmation">
+        <input type="checkbox" checked={reviewedExtraction} onChange={event => setReviewedExtraction(event.target.checked)}/>
+        I checked the extracted results against the report image.
+      </label>}
       <div className="span-2"><Status error={status.error} success={status.success}/></div>
       <div className="button-row span-2">
-        <button className="button primary" disabled={status.busy}>{status.busy ? 'Saving…' : 'Save report'}</button>
+        <button className="button primary" disabled={status.busy || (!!extraction && !reviewedExtraction)}>{status.busy ? 'Saving…' : 'Save report'}</button>
         {onCancel && <button type="button" className="button subtle" onClick={onCancel}>Cancel editing</button>}
       </div>
     </form>}
   </Panel>
 }
 
-export function LabWorkspace({detail,visit,templates,onChanged,attachmentBytes}: {detail: PatientDetail; visit: Visit; templates: ReportTemplate[]; onChanged: () => void; attachmentBytes: number}) {
+export function LabWorkspace({detail,visit,templates,onChanged,attachmentBytes,imageExtractionProvider}: {
+  detail:PatientDetail; visit:Visit; templates:ReportTemplate[]; onChanged:()=>void; attachmentBytes:number; imageExtractionProvider:string
+}) {
   const [editing,setEditing] = useState<Report>()
   const reports = detail.reports.filter(report => report.visitId === visit.id)
   return <div className="stack">
-    <ReportForm key={editing?.id || 'new'} templates={templates} visit={visit} revising={editing} attachmentBytes={attachmentBytes} onCancel={editing ? () => setEditing(undefined) : undefined}
+    <ReportForm key={editing?.id || 'new'} templates={templates} visit={visit} revising={editing} attachmentBytes={attachmentBytes} attachments={detail.attachments} imageExtractionProvider={imageExtractionProvider} onCancel={editing ? () => setEditing(undefined) : undefined}
       onSaved={() => {setEditing(undefined); onChanged()}}/>
-    <Panel title="Reports on this visit"><ReportCards reports={reports} templates={templates} onEdit={setEditing}/></Panel>
+    <Panel title="Reports on this visit"><ReportCards reports={reports} templates={templates} attachments={detail.attachments} onEdit={setEditing}/></Panel>
   </div>
 }
 

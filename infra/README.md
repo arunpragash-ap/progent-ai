@@ -2,6 +2,8 @@
 
 The stack runs on one CloudFront HTTPS URL. The default behavior serves the React build from a private S3 bucket. The `/api/*` behavior forwards browser sessions to API Gateway without caching. Lambda runs on demand. DynamoDB and S3 hold synthetic workspace data and attachments. Bedrock and Transcribe run only when called. The template does not provision a continuously running server or vector index.
 
+See the [AWS and NVIDIA configuration guide](../docs/aws-configuration.md) for CLI sign-in, Bedrock access, and NVIDIA key setup.
+
 ## Prepare and deploy
 
 Use Node.js 24, AWS CLI v2, AWS SAM CLI, and an AWS identity authorized to provision the stack. Select a Region with the intended Transcribe streaming language and a supported Bedrock inference profile. The default Nova profile is a global profile appropriate for this fictional-data demo. If the account restricts global inference, configure an allowed source Region and profile and set the corresponding foundation model ID. [Nova 2 Lite availability](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html) · [Transcribe language support](https://docs.aws.amazon.com/transcribe/latest/dg/supported-languages.html)
@@ -18,7 +20,17 @@ sam validate --lint --template-file infra/template.yaml
 sam deploy --guided --region ap-south-1 --template-file infra/template.yaml
 ```
 
-The Lambda artifact stages the backend and shared schemas. It uses the Node.js 24 Lambda runtime's modular AWS SDK for JavaScript. If an AWS API method is unavailable in the regional runtime version, bundle the required v3 clients in the staged Lambda artifact after checking the [runtime-included SDK documentation](https://docs.aws.amazon.com/lambda/latest/dg/lambda-nodejs.html#nodejs-sdk-included).
+The Lambda artifact stages the backend and shared schemas. It uses the Node.js 24 Lambda runtime's modular AWS SDK for JavaScript. If an AWS API method is unavailable in the regional runtime version, bundle the required v3 clients in the staged Lambda artifact after checking the [runtime-included SDK documentation](https://docs.aws.amazon.com/lambda/latest/dg/lambda-nodejs.html#nodejs-sdk-included):
+
+```sh
+npm install --prefix infra/.lambda-build --omit=dev --save-exact \
+  @aws-sdk/client-dynamodb @aws-sdk/client-s3 \
+  @aws-sdk/client-bedrock-runtime @aws-sdk/client-transcribe-streaming
+```
+
+Run that command after staging and before deploying. For a first deployment with an SSO profile, set `AWS_PROFILE=rounds` in your shell or pass `--profile rounds` to the SAM and AWS CLI commands.
+
+## Publish the frontend
 
 Publish the frontend after CloudFormation completes. Replace the demo stack name and Region if you changed them.
 
@@ -50,12 +62,21 @@ CloudFront's static behavior uses the AWS managed `CachingOptimized` policy. Its
 | `DemoSpeechProvider` | `aws-transcribe` for short audio clips or `paste` for text input |
 | `BedrockModelId`, `BedrockFoundationModelId`, `BedrockRegion` | Inference profile or in-Region model, the IAM model scope, and the source Region |
 | `TranscribeRegion`, `TranscribeLanguage` | Speech endpoint and language. The default language is Indian English |
+| `ImageExtractionProvider`, `NvidiaVisionModel`, `NvidiaVisionUrl`, `NvidiaVisionTimeoutMs` | Select `mock`, `nvidia`, or `off` and configure the hosted NIM request |
+| `NvidiaSecretArn` | AWS Secrets Manager ARN for a JSON secret with an `apiKey` field |
+| `AutoHistorySummary`, `SeedReportImages` | Generate cited history on opening a visit and show bundled fictional report images |
 | `SeedDemo` | Seed a small set of synthetic cases for each new browser workspace |
 | `WorkspaceTtlSeconds`, `AttachmentRetentionDays`, `LogRetentionDays` | Record, file and infrastructure log retention |
 | `ApiRateLimit`, `ApiBurstLimit`, `MaxInferenceCalls` | API stage throttling and workspace AI budget |
 | `MaxAttachmentBytes`, `MaxAudioBytes` | Input sizes for API-hosted reports and short PCM recordings |
 
 The role selections and report templates come from the versioned files in `shared/`. The demo credentials are intentionally discoverable on the sign-in screen. They authorize a role only within the individual browser's fictional workspace. Public reviewers should never enter real patient information.
+
+### Enable NVIDIA image extraction
+
+For local testing, copy `.env.example` to `.env`, set `ROUNDS_IMAGE_EXTRACTION_PROVIDER=nvidia` and `NVIDIA_API_KEY`, then run `node --env-file=.env server.mjs` after building. For AWS, create a Secrets Manager secret containing an `apiKey` field, set `ImageExtractionProvider=nvidia` and pass its ARN as `NvidiaSecretArn`. The deployment identity needs permission to resolve that secret. The browser never gets the key. Keep AWS credentials in your CLI profile or use the stack execution role. [NVIDIA API setup](https://docs.api.nvidia.com/nim/docs/api-quickstart)
+
+Open **Lab Assistant**, select a report type, attach a fictional image and choose **Extract fields from image**. Check the suggestions against the source image before you save. To try the bundled fixtures without a key, use `mock` and edit one of Meera Rao’s current reports. The Doctor can open **View report image** from the current results or timeline.
 
 Costs depend on Lambda usage, speech audio duration, inference token counts, storage requests, and CloudFront traffic. Keep the display URL live for the required week. [Lambda pricing](https://aws.amazon.com/lambda/pricing/) · [Transcribe pricing](https://aws.amazon.com/transcribe/pricing/) · [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) · [S3 pricing](https://aws.amazon.com/s3/pricing/) · [CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/)
 

@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {loadConfig} from './config.mjs'
 import {seedWorkspace} from './seed.mjs'
+import {mockReportAttachments, mockReportBytes, mockReportObservations} from './mock-reports.mjs'
 
 const cookieName = 'rounds_session'
 const clinicalRoles = ['doctor']
@@ -210,7 +211,7 @@ function reportContext(report) {
   const summary = report.observations.map(item => `${item.fieldId}: ${item.value} ${item.unit}${item.flag === 'unflagged' ? '' : ` (${item.flag})`}`).join(', ')
   const date = formatDate(report.reportedAt || report.collectedAt || report.createdAt)
   return {
-    sourceId: report.id, kind: 'report', date,
+    sourceId: report.id, kind: 'report', date, label: report.label, visitId: report.visitId,
     text: `${report.label}: ${report.status === 'pending' ? 'pending' : summary}.`,
   }
 }
@@ -219,8 +220,9 @@ function retrieveContext(state, visit, templates) {
   const otherVisits = new Set(state.visits.filter(item => item.patientId === visit.patientId &&
     item.id !== visit.id && item.date <= visit.date &&
     (item.date < visit.date || item.createdAt <= visit.createdAt)).map(item => item.id))
-  const lastNote = state.notes.filter(item => item.patientId === visit.patientId && otherVisits.has(item.visitId))
-    .sort(recency)[0]
+  const priorNotes = state.notes.filter(item => item.patientId === visit.patientId && otherVisits.has(item.visitId)).sort(recency)
+  const previousPrescriptions = state.prescriptions.filter(item => item.patientId === visit.patientId && otherVisits.has(item.visitId)).sort(recency)
+  const lastPrescriptionVisit = previousPrescriptions[0]?.visitId
   const reports = state.reports.filter(report => report.patientId === visit.patientId)
   const current = reports.filter(report => report.visitId === visit.id)
     .sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.updatedAt.localeCompare(a.updatedAt))
@@ -235,10 +237,16 @@ function retrieveContext(state, visit, templates) {
     }))}
   }
   return [
-    ...(lastNote ? [{sourceId: lastNote.id, kind: 'approved note', date: lastNote.date,
-      text: [lastNote.plan, lastNote.followUp].filter(Boolean).join(' ').slice(0, 1_200) || 'Prior approved note is available.'}] : []),
-    ...current.slice(0, 5).map(labelObservation).map(reportContext),
-    ...prior.slice(0, 3).map(labelObservation).map(reportContext),
+    ...priorNotes.slice(0, 2).map(note => ({
+      sourceId: note.id, kind:'approved note', label:'Approved visit note', date:note.date, visitId:note.visitId,
+      text: [note.assessment, note.history, note.plan, note.followUp].filter(Boolean).join(' ').slice(0, 850) || 'Prior approved note is available.',
+    })),
+    ...previousPrescriptions.filter(item => item.visitId === lastPrescriptionVisit).slice(0, 2).map(item => ({
+      sourceId:item.id, kind:'prescription', label:'Approved prescription', date:item.date, visitId:item.visitId,
+      text: [item.medication, item.dose, item.route, item.frequency, item.duration].filter(Boolean).join(' · '),
+    })),
+    ...current.slice(0, 4).map(labelObservation).map(reportContext),
+    ...prior.slice(0, 2).map(labelObservation).map(reportContext),
   ]
 }
 
@@ -331,8 +339,9 @@ function localDraft(transcript) {
     if (!line) continue
     const split = line.match(/^([a-z -]+):\s*(.+)$/i)
     const label = split?.[1]?.toLowerCase()
-    if (['prescription', 'rx', 'medication'].includes(label)) {
-      const text = split[2].slice(0, 480)
+    const spokenPrescription = line.match(/^prescribe\s+(.+)$/i)
+    if (spokenPrescription || ['prescription', 'rx', 'medication'].includes(label)) {
+      const text = (spokenPrescription?.[1] ?? split[2]).slice(0, 480)
       const parts = text.match(/^(.+?)\s+(\d+(?:\.\d+)?\s*(?:mcg|mg|g|ml))\s+(by mouth|oral|intranasal|topical)?\s*(once daily|twice daily|every morning|every night|daily)?(?:\s+for\s+(\d+\s+(?:day|week|month)s?))?/i)
       const [, medication = '', dose = '', route = '', frequency = '', duration = ''] = parts ?? []
       prescriptions.push({medication: medication.slice(0, 140), dose, route, frequency, duration, instructions: '', source: line.slice(0, 800)})
@@ -421,6 +430,9 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
     if (pathname === '/api/config' && method === 'GET') {
       return json({
         roles: config.roles, templates: config.templates, aiProvider: config.aiProvider, speechProvider: config.speechProvider,
+        autoHistorySummary: config.autoHistorySummary,
+        imageExtractionProvider: providers.extractReport ? config.imageExtractionProvider :
+          config.imageExtractionProvider === 'mock' && config.seedReportImages ? 'mock' : 'off',
         limits: {attachmentBytes: config.maxAttachmentBytes, audioBytes: config.maxAudioBytes},
       })
     }
@@ -467,10 +479,14 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
         const {state, role} = await authenticate(request, patientReaders)
         const patient = lookup(state.patients, id, 'Patient')
         const owns = record => record.patientId === patient.id
+        const fixtures = role === 'admin' ? [] : mockReportAttachments(state, config.seedReportImages).filter(owns)
+        const reports = role === 'admin' ? [] : state.reports.filter(owns).map(report => {
+          const fixture = fixtures.find(item => item.reportId === report.id)
+          return fixture ? {...report, attachmentId:fixture.id} : report
+        })
         return json({
-          patient, visits: state.visits.filter(owns).sort(recency),
-          reports: role === 'admin' ? [] : state.reports.filter(owns),
-          attachments: role === 'admin' ? [] : state.attachments.filter(owns).map(({key, ...file}) => file),
+          patient, visits: state.visits.filter(owns).sort(recency), reports,
+          attachments: role === 'admin' ? [] : [...state.attachments.filter(owns).map(({key, ...file}) => file), ...fixtures],
           notes: role === 'doctor' ? state.notes.filter(owns).sort(recency) : [],
           prescriptions: role === 'doctor' ? state.prescriptions.filter(owns).sort(recency) : [],
         })
@@ -503,10 +519,10 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
       }
     }
 
-    const visitRoute = pathname.match(/^\/api\/visits\/([a-z\d-]+)\/(reports|attachments|transcribe|brief|drafts)$/i)
+    const visitRoute = pathname.match(/^\/api\/visits\/([a-z\d-]+)\/(reports|attachments|extract-report|transcribe|brief|drafts)$/i)
     if (visitRoute && method === 'POST') {
       const [, visitId, action] = visitRoute
-      const access = await authenticate(request, ['reports', 'attachments'].includes(action) ? labRoles : clinicalRoles)
+      const access = await authenticate(request, ['reports', 'attachments', 'extract-report'].includes(action) ? labRoles : clinicalRoles)
       const visit = lookup(access.state.visits, visitId, 'Visit')
       const target = {patientId: visit.patientId, visitId}
       const context = retrieveContext(access.state, visit, config.templates)
@@ -518,7 +534,8 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
         const fields = reportPayload(input, template)
         const reportId = optionalId(input.reportId, 'report ID')
         const report = await change(access, state => {
-          if (fields.attachmentId && !state.attachments.some(item => item.id === fields.attachmentId && item.visitId === visitId)) {
+          if (fields.attachmentId && !state.attachments.some(item => item.id === fields.attachmentId && item.visitId === visitId) &&
+              !mockReportAttachments(state, config.seedReportImages).some(item => item.id === fields.attachmentId && item.reportId === reportId)) {
             fail(400, 'The selected attachment is unavailable for this visit.')
           }
           const records = state.reports.filter(item => item.visitId === visitId && item.templateId === template.id)
@@ -557,6 +574,63 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
         return json({attachment}, 201)
       }
 
+      if (action === 'extract-report') {
+        const input = await body(request, Math.ceil(config.maxAttachmentBytes / 3) * 4 + 2_048)
+        const template = config.templates.find(candidate => candidate.id === input.templateId)
+        if (!template) fail(400, 'Select a valid report template.')
+        const attachmentId = optionalId(input.attachmentId, 'attachment ID')
+        const fixture = attachmentId && mockReportAttachments(access.state, config.seedReportImages)
+          .find(item => item.id === attachmentId && item.visitId === visitId)
+        let raw, provider
+        if (config.imageExtractionProvider === 'mock') {
+          const report = fixture && access.state.reports.find(item => item.id === fixture.reportId && item.templateId === template.id)
+          if (!report) fail(400, 'Select the attached demo image and its matching report template.')
+          raw = mockReportObservations(fixture.fixture)
+          provider = 'mock fixture'
+        } else {
+          if (!providers.extractReport) fail(503, 'Image extraction is unavailable. Enter the printed fields manually.')
+          let mime, bytes
+          if (attachmentId) {
+            const file = fixture || lookup(access.state.attachments.filter(item => item.visitId === visitId), attachmentId, 'Attachment')
+            mime = file.mime
+            if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) fail(400, 'Use a PNG, JPEG or WebP report image for extraction.')
+            bytes = (fixture ? await mockReportBytes(fixture) : await providers.getAttachment?.({key:file.key}))?.bytes
+          } else {
+            mime = string(input.mime, 80, 'Media type', true)
+            bytes = rawBytes(input.base64, config.maxAttachmentBytes, 'report image')
+          }
+          if (!bytes || !['image/png', 'image/jpeg', 'image/webp'].includes(mime) || !validAttachment(bytes, mime)) {
+            fail(400, 'Use a readable PNG, JPEG or WebP report image.')
+          }
+          await reserveInference(access)
+          try {
+            const result = await providers.extractReport({bytes, mime, template})
+            raw = result.observations
+            provider = string(result.provider, 100, 'Provider', true)
+          } catch {
+            fail(502, 'Image extraction could not read the report. Retry or enter the values manually.')
+          }
+        }
+
+        // Invalid suggestions are discarded individually. Report save still performs its full validation.
+        const observations = []
+        const used = new Set()
+        for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+          if (!item || used.has(item.fieldId)) continue
+          try {
+            const parsed = reportPayload({status:'pending', observations:[item]}, template).observations[0]
+            observations.push(parsed)
+            used.add(parsed.fieldId)
+          } catch (error) {
+            if (!(error instanceof RequestError)) throw error
+          }
+        }
+        await change(access, state => audit(state, access.role, 'report.extraction.review_required', {
+          provider, templateId:template.id, attachmentId, observations,
+        }, target))
+        return json({observations, provider})
+      }
+
       if (action === 'transcribe') {
         if (!providers.transcribe) fail(503, 'Speech is unavailable here. Paste a fictional transcript to continue.')
         const input = await body(request, Math.ceil(config.maxAudioBytes / 3) * 4 + 2_048)
@@ -575,11 +649,11 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
       }
 
       if (action === 'brief') {
-        const facts = context.map(({text, sourceId}) => ({text, sourceId}))
-        let result = {items: facts, provider: 'source records'}
+        const facts = context
+        let result = {items: facts.slice(0, 6), provider:'source records'}
         if (providers.brief && facts.length) {
-          await reserveInference(access)
           try {
+            await reserveInference(access)
             const candidate = await providers.brief({context})
             const sourceIds = Array.isArray(candidate.items) ? candidate.items.map(item => item?.sourceId) : []
             const knownFacts = new Map(facts.map(item => [item.sourceId, item]))
@@ -633,15 +707,17 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
     const download = pathname.match(/^\/api\/attachments\/([a-z\d-]+)$/i)
     if (download && method === 'GET') {
       const {state} = await authenticate(request, ['lab', 'doctor'])
-      const file = lookup(state.attachments, download[1], 'Attachment')
-      if (!providers.getAttachment) fail(503, 'Attachment storage is unavailable.')
-      const result = await providers.getAttachment({key: file.key})
+      const fixture = mockReportAttachments(state, config.seedReportImages).find(item => item.id === download[1])
+      const file = fixture || lookup(state.attachments, download[1], 'Attachment')
+      if (!fixture && !providers.getAttachment) fail(503, 'Attachment storage is unavailable.')
+      const result = fixture ? await mockReportBytes(file) : await providers.getAttachment({key: file.key})
       if (result.url) return new Response(null, {
         status: 302, headers: {'Location': result.url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'},
       })
+      const inline = new URL(request.url).searchParams.get('inline') === '1' && ['image/png','image/jpeg','image/webp'].includes(file.mime)
       return new Response(result.bytes, {headers: {
         'Content-Type': file.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name).replace(/'/g, '%27')}`,
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/'/g, '%27')}`,
       }})
     }
 

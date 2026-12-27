@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import type {FormEvent} from 'react'
 import {createRoot} from 'react-dom/client'
 import {errorMessage,requests} from './api'
-import {Badge,Empty,PatientBanner,PatientSelector,Status,VisitPicker,sortVisits} from './components'
+import {Badge,Empty,PatientBanner,PatientSelector,Status,VisitPicker,displayDate,sortVisits} from './components'
 import {DoctorWorkspace} from './doctor'
 import {AdminWorkspace,DeveloperWorkspace,LabWorkspace,ProfileForm,VisitForm} from './operations'
 import {roleLabels} from './types'
@@ -88,6 +88,7 @@ function PatientWorkspace({config,role}: {config: Config; role: Exclude<Role,'de
   const [loading,setLoading] = useState(false)
   const [version,setVersion] = useState(0)
   const [assignment,setAssignment] = useState(0)
+  const [toolbarSlot,setToolbarSlot] = useState<HTMLDivElement|null>(null)
 
   useEffect(() => {
     let active = true
@@ -138,7 +139,7 @@ function PatientWorkspace({config,role}: {config: Config; role: Exclude<Role,'de
   }
 
   const visit = detail?.visits.find(item => item.id === visitId) || sortVisits(detail?.visits || [])[0]
-  return <main className="workspace">
+  return <main className={`workspace ${role === 'doctor' ? 'doctor-shell' : ''}`}>
     <aside className="workspace-aside">
       <PatientSelector patients={patients} selectedId={adding ? '' : patientId} onSelect={select}
         action={role === 'admin' ? <button type="button" className="button compact subtle" onClick={() => setAdding(true)}>New patient</button> : undefined}/>
@@ -148,15 +149,19 @@ function PatientWorkspace({config,role}: {config: Config; role: Exclude<Role,'de
       {adding && role === 'admin' ? <ProfileForm onSaved={saved} onCancel={() => setAdding(false)}/> :
         !detail ? <div className="panel workspace-empty"><Empty>{listLoading || loading ? 'Loading patient records…' : 'Select a patient to open the record.'}</Empty></div> :
       <>
-        <PatientBanner patient={detail.patient}>
-          {role !== 'admin' && <VisitPicker visits={detail.visits} id={visit?.id || ''} onSelect={setVisitId}/>}
-          {role === 'doctor' && <button className="button subtle compact" type="button" onClick={() => setOpening(!opening)}>{opening ? 'Close visit form' : 'Open new visit'}</button>}
-        </PatientBanner>
+        <div className={role === 'doctor' ? 'doctor-sticky' : undefined}>
+          <PatientBanner patient={detail.patient}>
+            {role === 'lab' && <VisitPicker visits={detail.visits} id={visit?.id || ''} onSelect={setVisitId}/>}
+            {role === 'doctor' && visit && <Badge>{displayDate(visit.date)} · {visit.reason}</Badge>}
+            {role === 'doctor' && <button className="button subtle compact" type="button" onClick={() => setOpening(!opening)}>{opening ? 'Close visit form' : 'Open new visit'}</button>}
+          </PatientBanner>
+          {role === 'doctor' && visit && <div className="recording-slot" ref={setToolbarSlot}/>}
+        </div>
         {opening && role === 'doctor' && <VisitForm patient={detail.patient} onOpened={opened} onCancel={() => setOpening(false)}/>}
         {role === 'admin' && <AdminWorkspace detail={detail} onSaved={saved} onOpened={opened}/>}
-        {role === 'lab' && (visit ? <LabWorkspace key={visit.id} detail={detail} visit={visit} templates={config.templates} attachmentBytes={config.limits.attachmentBytes} onChanged={refresh}/> :
+        {role === 'lab' && (visit ? <LabWorkspace key={visit.id} detail={detail} visit={visit} templates={config.templates} attachmentBytes={config.limits.attachmentBytes} imageExtractionProvider={config.imageExtractionProvider} onChanged={refresh}/> :
           <div className="panel workspace-empty"><Empty>Open a visit in the Admin or Doctor workspace before entering results.</Empty></div>)}
-        {role === 'doctor' && (visit ? <DoctorWorkspace key={visit.id} config={config} detail={detail} visit={visit} onApproved={refresh}/> :
+        {role === 'doctor' && (visit ? <DoctorWorkspace key={visit.id} config={config} detail={detail} visit={visit} onApproved={refresh} toolbarSlot={toolbarSlot} onSelectVisit={id => {setVisitId(id); window.scrollTo({top:0,behavior:'smooth'})}}/> :
           <div className="panel workspace-empty"><Empty>Open a visit to view its results and start dictation.</Empty></div>)}
       </>}
     </div>

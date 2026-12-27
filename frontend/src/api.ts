@@ -1,4 +1,4 @@
-import type { Attachment, AuditEvent, Brief, Config, Draft, NoteFields, Observation, Patient, PatientDetail, PrescriptionFields, Report, ReviewDecision, Role, Visit } from './types'
+import type { Attachment, AuditEvent, Brief, Config, Draft, ImageExtraction, NoteFields, Observation, Patient, PatientDetail, PrescriptionFields, Report, ReviewDecision, Role, Visit } from './types'
 
 async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api/' + url, {
@@ -39,6 +39,8 @@ export const requests = {
   createReport: (visitId: string, report: ReportInput) => api<{report: Report}>('visits/' + key(visitId) + '/reports', 'POST', report),
   upload: (visitId: string, attachment: {name: string; mime: string; base64: string}) =>
     api<{attachment: Attachment}>('visits/' + key(visitId) + '/attachments', 'POST', attachment),
+  extractReport: (visitId: string, image: {templateId: string; attachmentId?: string; mime?: string; base64?: string}) =>
+    api<ImageExtraction>('visits/' + key(visitId) + '/extract-report', 'POST', image),
   transcribe: (visitId: string, audioBase64: string) =>
     api<{transcript: string}>('visits/' + key(visitId) + '/transcribe', 'POST', {audioBase64}),
   brief: (visitId: string) => api<Brief>('visits/' + key(visitId) + '/brief', 'POST'),
@@ -47,7 +49,7 @@ export const requests = {
   review: (draftId: string, noteDecision: ReviewDecision, prescriptionDecision: ReviewDecision, note: NoteFields, prescriptions: PrescriptionFields[]) =>
     api<{draft: Draft}>('drafts/' + key(draftId) + '/review', 'POST', {noteDecision, prescriptionDecision, note, prescriptions}),
   audit: () => api<{events: AuditEvent[]}>('audit'),
-  attachment: (id: string) => '/api/attachments/' + key(id),
+  attachment: (id: string, inline = false) => '/api/attachments/' + key(id) + (inline ? '?inline=1' : ''),
 }
 
 export function errorMessage(error: unknown) {

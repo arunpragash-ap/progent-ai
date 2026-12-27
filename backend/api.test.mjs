@@ -344,3 +344,52 @@ test('model note fields retain only exact current-transcript excerpts', async t 
   assert.ok(payload.draft.warnings.some(item => item.includes('Verify plan')))
   assert.ok(payload.draft.warnings.some(item => item.includes('Verify follow-up')))
 })
+
+test('seeded report images are previewable by doctor and mock extraction stays scoped to the visit', async t => {
+  const {client} = await harness(t, {env:{SEED_DEMO:'true'}})
+  const browser = client()
+  await browser.logIn('doctor')
+  const detail = (await browser.call('/api/patients/demo-meera')).payload
+  const lipidImage = detail.attachments.find(item => item.fixture === 'lipid')
+  assert.equal(detail.reports.find(item => item.templateId === 'lipid').attachmentId, lipidImage.id)
+  const image = await browser.call(`/api/attachments/${lipidImage.id}?inline=1`)
+  assert.equal(image.status, 200)
+  assert.match(image.response.headers.get('content-disposition'), /^inline;/)
+  assert.equal(image.payload.subarray(1, 4).toString(), 'PNG')
+  const wrongVisit = '/api/visits/demo-arjun-current/extract-report'
+  const correctVisit = '/api/visits/demo-meera-current/extract-report'
+  const data = {templateId:'lipid', attachmentId:lipidImage.id}
+  assert.equal((await browser.call(correctVisit,{method:'POST',data})).status,403)
+  await browser.logIn('lab')
+  assert.equal((await browser.call(wrongVisit,{method:'POST',data})).status,400)
+  const suggest = await browser.call(correctVisit,{method:'POST',data})
+  assert.equal(suggest.status,200)
+  assert.equal(suggest.payload.provider,'mock fixture')
+  assert.equal(suggest.payload.observations.find(item => item.fieldId === 'ldl').value,'143')
+  const existing = detail.reports.find(item => item.templateId === 'lipid')
+  const updated = await browser.call('/api/visits/demo-meera-current/reports',{method:'POST',data:{...existing,reportId:existing.id,observations:[observation]}})
+  assert.equal(updated.status,200)
+  assert.equal((await browser.call(`/api/attachments/${lipidImage.id}?inline=1`)).status,200)
+  const fromOriginal = await browser.call(correctVisit,{method:'POST',data})
+  assert.equal(fromOriginal.payload.observations.find(item => item.fieldId === 'ldl').value,'143')
+})
+
+test('live extraction accepts only valid template rows and never saves observations', async t => {
+  const {client} = await harness(t,{
+    env:{IMAGE_EXTRACTION_PROVIDER:'nvidia'},
+    providers:{extractReport:async ({template}) => {
+      assert.equal(template.id,'lipid')
+      return {provider:'nvidia:test',observations:[observation,{...observation,fieldId:'potassium'},{...observation,fieldId:'hdl',unit:'mmHg'}]}
+    }},
+  })
+  const browser=client()
+  const {visit,patient}=await register(browser)
+  await browser.logIn('lab')
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/1XcAAAAASUVORK5CYII=','base64')
+  const result=await browser.call(`/api/visits/${visit.id}/extract-report`,{
+    method:'POST',data:{templateId:'lipid',mime:'image/png',base64:bytes.toString('base64')},
+  })
+  assert.equal(result.status,200)
+  assert.deepEqual(result.payload.observations,[observation])
+  assert.equal((await browser.call(`/api/patients/${patient.id}`)).payload.reports.length,0)
+})

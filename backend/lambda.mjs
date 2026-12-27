@@ -1,6 +1,7 @@
 import { createApp } from './app.mjs'
 import { createAwsAdapters } from './aws.mjs'
 import { loadConfig } from './config.mjs'
+import { createNvidiaExtractor } from './nvidia.mjs'
 
 let application
 
@@ -8,7 +9,7 @@ function getApplication() {
   application ??= (async () => {
     const config = loadConfig()
     const adapters = await createAwsAdapters({ config })
-    return createApp({ ...adapters, config })
+    return createApp({...adapters, providers:{...adapters.providers, extractReport:createNvidiaExtractor()}, config})
   })().catch((error) => {
     application = undefined
     throw error

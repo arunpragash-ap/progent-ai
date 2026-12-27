@@ -1,3 +1,5 @@
+import {mockReportObservations} from './mock-reports.mjs'
+
 function fixtureDate(days, clock) {
   return new Date(clock.getTime() + days * 86_400_000).toISOString().slice(0, 10)
 }
@@ -42,19 +44,10 @@ export function seedWorkspace(id, session, {seedDemo = true, templates = []} = {
     ['demo-meera-bp3', 'demo-meera', 'demo-meera-current', 'vitals', today, 'reported', [
       observation('systolic', '142', 'mmHg'), observation('diastolic', '86', 'mmHg'), observation('pulse', '74', 'bpm'),
     ]],
-    ['demo-meera-lipid', 'demo-meera', 'demo-meera-current', 'lipid', today, 'reported', [
-      observation('cholesterol', '212', 'mg/dL'),
-      observation('ldl', '143', 'mg/dL', 'Source report flag', 'high'),
-      observation('hdl', '52', 'mg/dL'), observation('triglycerides', '117', 'mg/dL'),
-    ]],
-    ['demo-meera-renal', 'demo-meera', 'demo-meera-current', 'renal', today, 'reported', [
-      observation('creatinine', '0.9', 'mg/dL', '0.6–1.2 mg/dL (fictional source)', 'normal'),
-      observation('egfr', '>90', 'mL/min/1.73 m²'),
-    ]],
+    ['demo-meera-lipid', 'demo-meera', 'demo-meera-current', 'lipid', today, 'reported', mockReportObservations('lipid')],
+    ['demo-meera-renal', 'demo-meera', 'demo-meera-current', 'renal', today, 'reported', mockReportObservations('renal')],
     ['demo-meera-potassium', 'demo-meera', 'demo-meera-current', 'renal', today, 'pending', []],
-    ['demo-arjun-ecg', 'demo-arjun', 'demo-arjun-current', 'ecg', today, 'reported', [
-      observation('impression', 'Signed report available for clinician review.', ''),
-    ]],
+    ['demo-arjun-ecg', 'demo-arjun', 'demo-arjun-current', 'ecg', today, 'reported', mockReportObservations('ecg')],
   ]
 
   for (const [reportId, patientId, visitId, templateId, date, status, values] of seeds) {

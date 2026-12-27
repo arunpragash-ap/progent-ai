@@ -4,7 +4,7 @@ All requests and responses use JSON unless noted. A server-owned cookie keeps th
 
 | Route | Request | Response |
 |---|---|---|
-| GET /api/config | — | `{roles: [{role,label,username,password}], templates, speechProvider, aiProvider, limits: {attachmentBytes,audioBytes}}` |
+| GET /api/config | — | `{roles: [{role,label,username,password}], templates, speechProvider, aiProvider, autoHistorySummary, imageExtractionProvider, limits: {attachmentBytes,audioBytes}}` |
 | GET /api/session | — | `{role: string or null}` |
 | POST /api/session | `{username,password}` | `{role}` and session cookie |
 | DELETE /api/session | — | `{role:null}` retaining workspace through a new session |
@@ -15,11 +15,14 @@ All requests and responses use JSON unless noted. A server-owned cookie keeps th
 | POST /api/patients/:patientId/visits | `{date,reason}` | `{visit}` |
 | POST /api/visits/:visitId/reports | `{templateId,status,collectedAt,reportedAt,observations,attachmentId?,reportId?}` | `{report}` |
 | POST /api/visits/:visitId/attachments | `{name,mime,base64}` | `{attachment}` |
-| GET /api/attachments/:attachmentId | — | File bytes or redirect |
+| GET /api/attachments/:attachmentId | Optional query `inline=1` for PNG, JPEG, and WebP | Authorized file bytes or redirect |
+| POST /api/visits/:visitId/extract-report | `{templateId,attachmentId}` or `{templateId,mime,base64}` | `{observations,provider}` suggestions for lab review |
 | POST /api/visits/:visitId/transcribe | `{audioBase64}` with 16 kHz mono PCM | `{transcript}` |
-| POST /api/visits/:visitId/brief | — | `{items:[{text,sourceId}],provider}` |
+| POST /api/visits/:visitId/brief | — | `{items:[{text,sourceId,kind,label,date,visitId}],provider}` |
 | POST /api/visits/:visitId/drafts | `{rawTranscript,transcript}` | `{draft}` |
 | POST /api/drafts/:draftId/review | `{noteDecision,prescriptionDecision,note,prescriptions}` | `{draft,note?,prescriptions}` |
 | GET /api/audit | — | `{events}` |
 
 Records contain their relevant `id`, `patientId`, `visitId` and date or timestamp. A report observation is `{fieldId,value,unit,referenceRange,flag}`, with `normal`, `high`, `low`, `critical` or `unflagged` flags. Templates are `{id,label,version,fields:[{id,label,type,units,required,referenceRanges?}]}`. A draft contains `{id,patientId,visitId,rawTranscript,transcript,note,prescriptions,warnings,provider,status}`. Note keys are `history`, `findings`, `assessment`, `plan`, `followUp`. Prescription rows contain `medication`, `dose`, `route`, `frequency`, `duration`, `instructions`, `source`. Decisions are `approve` or `discard`. Report status is `pending` or `reported`. A reported result requires a report date. Sending an existing report ID updates that visit’s report and preserves the prior revision in audit. Audit events are `{id,at,role,action,patientId?,visitId?,details}`.
+
+The extraction route is lab-role only. Attached sources must belong to the requested visit. Uploaded images are validated against their file signatures. Suggested values are checked against their report template and never persisted by the extraction route. The lab assistant must review and save through the existing reports endpoint.

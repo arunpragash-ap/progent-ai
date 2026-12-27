@@ -7,3 +7,4 @@
 | [03 AWS adapters and packaging](03-aws.md) | Agent 3 | Bedrock, Transcribe, S3, DynamoDB and deployable AWS infrastructure |
 | [04 Shared contracts and CI](04-ci.md) | Integration owner | Versioned templates, local run, tests, security checks and Docker image |
 | [05 Independent validation](05-validation.md) | Validation agent | Verify functionality and scope, log findings, use at most three repair attempts per task, then retest |
+| [06 Compact review and image extraction](06-doctor-review-and-image-extraction.md) | App and deployment update | Tables, in-page history, exact citations, report previews, NVIDIA extraction, and environment controls |

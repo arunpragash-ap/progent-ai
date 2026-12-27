@@ -11,7 +11,7 @@ import {createLocalAdapters} from '../backend/local.mjs'
 
 const directory = await mkdtemp(join(tmpdir(), 'rounds-browser-'))
 const inProcess = process.env.ROUNDS_IN_PROCESS === '1'
-const recap = 'History: The fictional patient brought a home blood pressure log.\nAssessment: Hypertension follow-up.\nPlan: Review the log at the next visit.'
+const recap = 'History: The fictional patient brought a home blood pressure log.\nAssessment: Hypertension follow-up.\nPlan: Review the log at the next visit.\nPrescription: Demo medication A 5 mg oral once daily for 14 days.'
 let base = process.env.ROUNDS_BROWSER_URL
 let instance
 let browser
@@ -124,6 +124,7 @@ try {
     await page.getByRole('button', {name:'Switch role',exact:true}).click()
     await page.getByRole('button', {name:new RegExp('^' + credentials.label + '\\b', 'i')}).click()
     await signIn.click()
+    await page.getByRole('button', {name:'Switch role',exact:true}).waitFor()
   }
 
   const patientName = 'Rounds Browser Fixture'
@@ -158,7 +159,37 @@ try {
   const record = await call(`/api/patients/${patient.id}`)
   assert.equal(record.attachments.length, 1)
 
+  const meera = (await call('/api/patients')).patients.find(item => item.name === 'Meera Rao')
+  if (config.imageExtractionProvider === 'mock' && meera) {
+    await page.getByRole('button', {name:/Meera Rao/}).click()
+    const lipid = page.locator('.report-card').filter({has:page.getByRole('heading',{name:'Lipid profile',exact:true})})
+    await lipid.getByRole('button',{name:'Edit',exact:true}).click()
+    const ldl = page.getByRole('group',{name:'LDL cholesterol'}).getByLabel('Reported value')
+    await ldl.fill('')
+    await page.getByRole('button',{name:'Extract fields from image',exact:true}).click()
+    await page.getByText('Mock extraction',{exact:true}).waitFor()
+    assert.equal(await ldl.inputValue(),'143')
+    assert.equal(await page.getByRole('button',{name:'Save report',exact:true}).isEnabled(),false)
+    await page.getByRole('checkbox',{name:/checked the extracted results/}).check()
+    assert.equal(await page.getByRole('button',{name:'Save report',exact:true}).isEnabled(),true)
+    await page.getByRole('button',{name:'Cancel editing',exact:true}).click()
+  }
+
   await changeRole('doctor')
+  if (meera && (await call(`/api/patients/${meera.id}`)).attachments.some(item => item.fixture)) {
+    await page.getByRole('button', {name:/Meera Rao/}).click()
+    await page.getByRole('button', {name:'View report image'}).first().click()
+    await page.waitForFunction(() => document.querySelector('dialog[open] img')?.naturalWidth > 0)
+    if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
+      await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT.replace(/\.png$/i, '-image.png')})
+    }
+    await page.getByRole('button', {name:'Close',exact:true}).click()
+    if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
+      if (config.autoHistorySummary) await page.getByRole('button',{name:/View source/}).first().waitFor()
+      await page.evaluate(() => window.scrollTo({top:0,behavior:'instant'}))
+      await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT.replace(/\.png$/i, '-demo.png')})
+    }
+  }
   await page.getByRole('button', {name:new RegExp(patientName)}).click()
   await page.getByText('4.1', {exact:false}).first().waitFor()
   const transcript = page.getByLabel('Current transcript')
@@ -167,17 +198,21 @@ try {
     await page.getByRole('button', {name:/Stop recording.*0:01/}).click().catch(async error => {
       throw new Error(await page.locator('#scribe').innerText(), {cause:error})
     })
-    await page.getByText('Original transcript', {exact:true}).waitFor()
-    assert.equal(await transcript.inputValue(), recap)
+    await page.waitForFunction(expected => document.querySelector('#scribe textarea')?.value === expected, recap)
     await transcript.fill(recap.replace('brought', 'reviewed'))
+    await page.getByText('Original transcript', {exact:true}).waitFor()
   } else {
     await transcript.fill(recap)
   }
   await page.getByRole('button', {name:'Draft note',exact:true}).click()
   await page.getByLabel('Note decision').selectOption('approve')
-  await page.locator('.review-form label').filter({hasText:/^Plan/}).locator('textarea').fill('Review the log at the next fictional follow-up.')
-  await page.getByRole('button', {name:'Add item',exact:true}).click()
-  await page.getByLabel('Prescription decision').selectOption('discard')
+  await page.getByLabel('Plan',{exact:true}).fill('Review the log at the next fictional follow-up.')
+  assert.equal(await page.getByLabel('Medication for item 1').inputValue(),'Demo medication A')
+  await page.getByLabel('Dose for item 1').fill('7 mg')
+  await page.getByLabel('Prescription decision').selectOption('approve')
+  if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
+    await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT.replace(/\.png$/i, '-review.png')})
+  }
   await page.getByRole('button', {name:'Save review',exact:true}).click()
   await page.getByRole('heading', {name:'Approved on this visit'}).waitFor()
   const attachmentType = await page.evaluate(async id => {
@@ -188,19 +223,19 @@ try {
   if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
     await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT.replace(/\.png$/i, '-visit.png'), fullPage:true})
   }
-  await page.getByRole('button', {name:'Full history',exact:true}).click()
+  await page.getByRole('button', {name:'See previous history',exact:true}).click()
   await page.locator('.timeline').getByText('Review the log at the next fictional follow-up.', {exact:true}).waitFor()
   const after = await call(`/api/patients/${patient.id}`)
-  assert.equal(after.prescriptions.length, 0)
+  assert.equal(after.prescriptions[0].dose, '7 mg')
   await page.getByRole('heading', {name:'Measurement trends'}).waitFor()
   await page.getByRole('button', {name:'Open new visit',exact:true}).click()
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0,10)
   await page.getByLabel('Visit date').fill(tomorrow)
   await page.getByLabel('Visit reason').fill('Second browser follow-up')
   await page.getByRole('button', {name:'Open visit',exact:true}).click()
-  await page.getByRole('heading', {name:'Last approved note',exact:true}).waitFor()
-  await page.getByRole('button', {name:'Generate',exact:true}).click()
-  await page.getByRole('button', {name:/View source/}).first().click()
+  await page.getByText('Last approved note',{exact:true}).waitFor()
+  if (!config.autoHistorySummary) await page.getByRole('button', {name:'Generate summary',exact:true}).click()
+  await page.getByRole('button', {name:/View source .*Approved visit note/}).first().click()
   await page.locator('.timeline').getByText('Review the log at the next fictional follow-up.', {exact:true}).waitFor()
   if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
     await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT, fullPage:true})
@@ -208,6 +243,12 @@ try {
   await page.setViewportSize({width:390,height:844})
   // The chart's ResizeObserver adjusts its SVG after the viewport change.
   await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth + 1, undefined, {timeout:3000})
+  await page.locator('#inline-visit-history').scrollIntoViewIfNeeded()
+  await page.waitForFunction(() => {
+    const heading = document.querySelector('.doctor-sticky h1')?.getBoundingClientRect()
+    const record = document.querySelector('.doctor-sticky .voice-controls')?.getBoundingClientRect()
+    return scrollY > 0 && heading?.top >= 0 && record?.bottom <= innerHeight
+  })
 
   await changeRole('developer')
   await page.getByRole('heading', {name:'Audit and model traces'}).waitFor()

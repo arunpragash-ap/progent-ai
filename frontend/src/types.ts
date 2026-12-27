@@ -9,7 +9,7 @@ export interface TemplateField {
   referenceRanges?: Record<string,string>
 }
 export interface ReportTemplate { id: string; label: string; version: number; fields: TemplateField[] }
-export interface Config { roles: DemoRole[]; templates: ReportTemplate[]; speechProvider: string; aiProvider: string; limits: {attachmentBytes: number; audioBytes: number} }
+export interface Config { roles: DemoRole[]; templates: ReportTemplate[]; speechProvider: string; aiProvider: string; autoHistorySummary: boolean; imageExtractionProvider: string; limits: {attachmentBytes: number; audioBytes: number} }
 export interface Patient { id: string; name: string; dateOfBirth: string; sex: string }
 export interface Visit { id: string; patientId: string; date: string; reason: string; createdAt?: string }
 export type ObservationFlag = 'normal' | 'high' | 'low' | 'critical' | 'unflagged'
@@ -19,6 +19,7 @@ export interface Report {
   visitId: string
   patientId: string
   templateId: string
+  label?: string
   templateVersion?: number
   status: 'pending' | 'reported'
   collectedAt?: string
@@ -26,7 +27,7 @@ export interface Report {
   attachmentId?: string
   observations: Observation[]
 }
-export interface Attachment { id: string; name: string; mime: string; visitId: string; patientId: string }
+export interface Attachment { id: string; fixture?: string; name: string; mime: string; visitId: string; patientId: string }
 export interface NoteFields { history: string; findings: string; assessment: string; plan: string; followUp: string }
 export interface ClinicalNote extends NoteFields { id: string; visitId: string; patientId: string; date: string; createdAt?: string }
 export interface PrescriptionFields { medication: string; dose: string; route: string; frequency: string; duration: string; instructions: string; source: string }
@@ -50,7 +51,9 @@ export interface PatientDetail {
   attachments: Attachment[]
 }
 export interface AuditEvent { id: string; at: string; role: Role; action: string; patientId?: string; visitId?: string; details?: unknown }
-export interface Brief { items: {text: string; sourceId: string}[]; provider: string }
+export interface BriefItem {text: string; sourceId: string; kind: string; label: string; date: string; visitId: string}
+export interface Brief { items: BriefItem[]; provider: string }
+export interface ImageExtraction { observations: Observation[]; provider: string }
 export type ReviewDecision = 'approve' | 'discard'
 
 export const noteLabels: Record<keyof NoteFields, string> = {

@@ -11,6 +11,33 @@ Parameters:
     Type: String
     Default: aws-transcribe
     AllowedValues: [aws-transcribe, paste]
+  ImageExtractionProvider:
+    Type: String
+    Default: mock
+    AllowedValues: [mock, nvidia, 'off']
+  NvidiaVisionModel:
+    Type: String
+    Default: qwen/qwen4-35b-a3b
+  NvidiaVisionUrl:
+    Type: String
+    Default: https://integrate.api.nvidia.com/v1/chat/completions
+  NvidiaVisionTimeoutMs:
+    Type: Number
+    Default: 18000
+    MinValue: 1000
+    MaxValue: 24000
+  NvidiaSecretArn:
+    Type: String
+    Default: ''
+    Description: Secrets Manager ARN containing a JSON apiKey field for NVIDIA NIM.
+  AutoHistorySummary:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+  SeedReportImages:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
   SeedDemo:
     Type: String
     Default: 'true'
@@ -72,6 +99,7 @@ Parameters:
 Conditions:
   UseBedrock: !Equals [!Ref DemoAiProvider, bedrock]
   UseTranscribe: !Equals [!Ref DemoSpeechProvider, aws-transcribe]
+  HasNvidiaSecret: !Not [!Equals [!Ref NvidiaSecretArn, '']]
 
 Resources:
   WorkspaceTable:
@@ -179,6 +207,13 @@ Resources:
           MAX_AUDIO_BYTES: !Sub '${MaxAudioBytes}'
           MAX_INFERENCE_CALLS: !Sub '${MaxInferenceCalls}'
           SEED_DEMO: !Ref SeedDemo
+          SEED_REPORT_IMAGES: !Ref SeedReportImages
+          AUTO_HISTORY_SUMMARY: !Ref AutoHistorySummary
+          IMAGE_EXTRACTION_PROVIDER: !Ref ImageExtractionProvider
+          NVIDIA_VISION_MODEL: !Ref NvidiaVisionModel
+          NVIDIA_VISION_URL: !Ref NvidiaVisionUrl
+          NVIDIA_VISION_TIMEOUT_MS: !Sub '${NvidiaVisionTimeoutMs}'
+          NVIDIA_API_KEY: !If [HasNvidiaSecret, !Sub '{{resolve:secretsmanager:${NvidiaSecretArn}:SecretString:apiKey}}', !Ref 'AWS::NoValue']
           AI_PROVIDER: !Ref DemoAiProvider
           SPEECH_PROVIDER: !Ref DemoSpeechProvider
           BEDROCK_MODEL_ID: !Ref BedrockModelId

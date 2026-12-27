@@ -1,8 +1,8 @@
-import {useState} from 'react'
+import {useRef,useState} from 'react'
 import type {ReactNode} from 'react'
 import {requests} from './api'
-import {noteLabels, roleLabels} from './types'
-import type {ClinicalNote, Patient, Prescription, Report, ReportTemplate, Role, Visit} from './types'
+import {noteLabels, prescriptionLabels, roleLabels} from './types'
+import type {Attachment, ClinicalNote, Patient, Prescription, Report, ReportTemplate, Role, Visit} from './types'
 
 export function today() {
   const now = new Date()
@@ -95,16 +95,32 @@ export function PatientSelector({patients, selectedId, onSelect, action}: {patie
 
 const importantFlags = ['critical','high','low'] as const
 
-export function ReportCards({reports, templates, onEdit, linkable}: {reports: Report[]; templates: ReportTemplate[]; onEdit?: (report: Report) => void; linkable?: boolean}) {
+export function ImagePreview({name, src, download}: {name:string; src:string; download?:string}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [opened,setOpened] = useState(false)
+  return <>
+    <button type="button" className="text-link" onClick={() => {setOpened(true); dialog.current?.showModal()}}>View report image</button>
+    <dialog ref={dialog} className="image-dialog" aria-label={name} onClose={() => setOpened(false)}>
+      <header><strong>{name}</strong><form method="dialog"><button className="button compact subtle">Close</button></form></header>
+      {opened && <img src={src} alt={name}/>}
+      {download && <a className="text-link" href={download}>Download original</a>}
+    </dialog>
+  </>
+}
+
+export function ReportCards({reports, templates, attachments = [], onEdit, linkable, compact}: {
+  reports: Report[]; templates: ReportTemplate[]; attachments?: Attachment[]; onEdit?: (report: Report) => void; linkable?: boolean; compact?: boolean
+}) {
   if (!reports.length) return <Empty>No results recorded for this visit.</Empty>
-  return <div className="report-list">
+  return <div className={compact ? "report-list compact-reports" : "report-list"}>
     {reports.map(report => {
       const template = templates.find(item => item.id === report.templateId && item.version === report.templateVersion)
         || templates.find(item => item.id === report.templateId)
+      const attachment = attachments.find(item => item.id === report.attachmentId)
       const pending = report.status === 'pending'
       const critical = report.observations.some(item => item.flag === 'critical')
       return <article className="report-card" id={linkable ? `source-${report.id}` : undefined} key={report.id}>
-        <header><div><h3>{template?.label || report.templateId}</h3><small>{report.reportedAt ? 'Reported ' + displayDate(report.reportedAt) : report.collectedAt ? 'Collected ' + displayDate(report.collectedAt) : ''}</small></div>
+        <header><div><h3>{report.label || template?.label || report.templateId}</h3><small>{report.reportedAt ? 'Reported ' + displayDate(report.reportedAt) : report.collectedAt ? 'Collected ' + displayDate(report.collectedAt) : ''}</small></div>
           {critical && <Badge tone="danger">Lab flagged critical</Badge>}
           <Badge tone={pending ? 'warn' : 'good'}>{pending ? 'Pending' : 'Reported'}</Badge>
           {onEdit && <button className="button subtle compact" type="button" onClick={() => onEdit(report)}>Edit</button>}
@@ -115,11 +131,13 @@ export function ReportCards({reports, templates, onEdit, linkable}: {reports: Re
             const label = template?.fields.find(field => field.id === observation.fieldId)?.label || observation.fieldId
             return <li key={observation.fieldId}>
               <div><span>{label}</span>{flagged && <Badge tone={observation.flag === 'critical' ? 'danger' : 'warn'}>{observation.flag}</Badge>}</div>
-              <div><strong>{observation.value}{observation.unit ? ' ' + observation.unit : ''}</strong><small>{observation.referenceRange ? 'Lab range ' + observation.referenceRange : 'Range unavailable'}</small></div>
+              <div><strong>{observation.value}{observation.unit ? ' ' + observation.unit : ''}</strong>{observation.referenceRange && <small>Lab range {observation.referenceRange}</small>}</div>
             </li>
           })}
         </ul>}
-        {report.attachmentId && <a className="text-link" href={requests.attachment(report.attachmentId)} target="_blank" rel="noreferrer">Open source report <span aria-hidden="true">↗</span></a>}
+        {attachment?.mime.startsWith('image/') ? <ImagePreview name={attachment.name}
+          src={requests.attachment(attachment.id,true)} download={requests.attachment(attachment.id)}/> :
+          report.attachmentId && <a className="text-link" href={requests.attachment(report.attachmentId)} target="_blank" rel="noreferrer">Open source report <span aria-hidden="true">↗</span></a>}
       </article>
     })}
   </div>
@@ -137,10 +155,15 @@ export function NoteCard({note, title = 'Approved note', linkable}: {note: Clini
 
 export function PrescriptionList({items,linkable}: {items: Prescription[]; linkable?: boolean}) {
   if (!items.length) return <Empty>No approved prescription items.</Empty>
-  return <ul className="prescription-list">{items.map(item => <li key={item.id} id={linkable ? `source-${item.id}` : undefined}>
-    <div><strong>{item.medication}</strong><span>{[item.dose,item.route,item.frequency,item.duration].filter(Boolean).join(' · ')}</span>{item.instructions && <small>{item.instructions}</small>}</div>
-    <small>{displayDate(item.date || item.createdAt)}</small>
-  </li>)}</ul>
+  return <div className="table-scroll"><table className="data-table prescription-table">
+    <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+    <tbody>{items.map(item => <tr key={item.id} id={linkable ? `source-${item.id}` : undefined}>
+      {Object.keys(prescriptionLabels).map(field => {
+        const value = item[field as keyof typeof prescriptionLabels]
+        return field === 'medication' ? <th scope="row" key={field}>{value || '—'}</th> : <td key={field}>{value || '—'}</td>
+      })}
+    </tr>)}</tbody>
+  </table></div>
 }
 
 export function RoleBadge({role}: {role: Role}) { return <Badge tone="info">{roleLabels[role]}</Badge> }

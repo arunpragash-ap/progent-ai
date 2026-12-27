@@ -9,8 +9,6 @@ for source in "$worktree"/backend/*.mjs; do
   [[ "$source" == *.test.mjs ]] || cp "$source" "$artifact/backend/"
 done
 
-for source in "$worktree"/shared/*; do
-  [[ -f "$source" ]] && cp "$source" "$artifact/shared/"
-done
+cp -R "$worktree/shared/." "$artifact/shared/"
 
 printf 'Lambda artifact staged in %s\n' "$artifact"

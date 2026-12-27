@@ -1,5 +1,6 @@
 import {Suspense,lazy,useEffect,useRef,useState} from 'react'
 import type {FormEvent} from 'react'
+import {createPortal} from 'react-dom'
 import {requests,errorMessage} from './api'
 import {audioSupported,beginAudio,recordingLimit} from './audio'
 import {Badge,Empty,NoteCard,Panel,PrescriptionList,ReportCards,Status,displayDate,sortVisits,useDialogStatus} from './components'
@@ -13,6 +14,7 @@ const demoTranscript = [
   'Findings: Blood pressure readings were reviewed at this visit.',
   'Assessment: Hypertension follow-up.',
   'Plan: Review the pending lab result when it is available.',
+  'Prescription: Demo medication A 5 mg oral once daily for 14 days.',
   'Follow-up: Bring the blood pressure log to the next visit.',
 ].join('\n')
 
@@ -47,46 +49,58 @@ function StructuredReview({draft,onReviewed}: {draft: Draft; onReviewed: () => v
   return <form className="review-form stack" onSubmit={review}>
     <Panel title="Review draft" action={<Badge tone="info">{draft.provider}</Badge>}>
       {!!draft.warnings?.length && <aside className="notice notice-warning"><strong>Review needed</strong><ul>{draft.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul></aside>}
-      <div className="stack fields">
-        {Object.entries(noteLabels).map(([key,label]) => <label key={key}>{label}
-          <textarea rows={2} value={note[key as keyof NoteFields] || ''} onChange={event => setNote({...note,[key]:event.target.value})}/>
-        </label>)}
-        <label>Note decision<select value={noteDecision} onChange={event => setNoteDecision(event.target.value as ReviewDecision)}>
-          <option value="approve">Approve note</option><option value="discard">Discard note</option>
-        </select></label>
+      <div className="table-scroll">
+        <table className="data-table edit-note-table">
+          <thead><tr>{Object.entries(noteLabels).map(([key,label]) =>
+            <th scope="col" key={key}><label htmlFor={`review-${key}`}>{label}</label></th>
+          )}</tr></thead>
+          <tbody><tr>{Object.keys(noteLabels).map(key =>
+            <td key={key}><textarea id={`review-${key}`} rows={2} value={note[key as keyof NoteFields] || ''} onChange={event => setNote({...note,[key]:event.target.value})}/></td>
+          )}</tr></tbody>
+        </table>
       </div>
     </Panel>
-    <Panel title="Prescription draft" action={<button type="button" className="button subtle compact" onClick={() => setPrescriptions(previous => [...previous,{...blankPrescription}])}>Add item</button>}>
-      {prescriptions.length === 0 ? <Empty>No prescription fields were captured.</Empty> : <div className="prescription-drafts">
-        {prescriptions.map((item,index) => <fieldset className="prescription-draft" key={index}>
-          <legend>Medication {index + 1}</legend>
-          <div className="form-grid">
+    <Panel title="Prescription draft" action={<button type="button" className="button subtle compact"
+      onClick={() => setPrescriptions(previous => [...previous,{...blankPrescription}])}>Add item</button>}>
+      {prescriptions.length === 0 ? <Empty>No prescription fields were captured.</Empty> : <div className="table-scroll">
+        <table className="data-table edit-prescription-table">
+          <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}
+            <th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{prescriptions.map((item,index) => <tr key={index}>
             {Object.entries(prescriptionLabels).map(([key,label]) => {
               const field = key as keyof typeof prescriptionLabels
               const required = ['medication','dose','route','frequency'].includes(field)
-              return <label key={key} className={field === 'instructions' ? 'span-2' : undefined}>
-                <span>{label} {required && !item[field].trim() && <Badge tone="warn">Verify</Badge>}</span>
-                <input required={isApprovingPrescription && required} value={item[field]} onChange={event => editPrescription(index,field,event.target.value)}/>
-              </label>
+              return <td key={key}><input aria-label={`${label} for item ${index + 1}`}
+                aria-invalid={required && !item[field].trim() ? true : undefined}
+                placeholder={required ? 'Verify' : undefined} required={isApprovingPrescription && required}
+                value={item[field]} onChange={event => editPrescription(index,field,event.target.value)}/></td>
             })}
-          </div>
-          {item.source && <blockquote><small>Transcript excerpt</small>{item.source}</blockquote>}
-          <button type="button" className="button text-button" onClick={() => setPrescriptions(previous => previous.filter((_,position) => position !== index))}>Remove item</button>
-        </fieldset>)}
-        <label>Prescription decision<select value={prescriptionDecision} onChange={event => setPrescriptionDecision(event.target.value as ReviewDecision)}>
-          <option value="discard">Discard prescription draft</option><option value="approve">Approve prescription draft</option>
-        </select></label>
+            <td>{item.source ? <details className="rx-evidence"><summary>Transcript</summary><p>{item.source}</p></details> : '—'}</td>
+            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`}
+              onClick={() => setPrescriptions(previous => previous.filter((_,position) => position !== index))}>Remove</button></td>
+          </tr>)}</tbody>
+        </table>
       </div>}
       {isApprovingPrescription && missing && <p className="inline-note">Confirm missing medication, dose, route, or frequency before approval.</p>}
       <Status error={status.error}/>
-      <div className="button-row review-controls"><button className="button primary" disabled={status.busy || (isApprovingPrescription && missing)}>
-        {status.busy ? 'Saving review…' : 'Save review'}
-      </button></div>
+      <div className="review-actions">
+        <label>Note decision<select value={noteDecision} onChange={event => setNoteDecision(event.target.value as ReviewDecision)}>
+          <option value="approve">Approve note</option><option value="discard">Discard note</option>
+        </select></label>
+        {!!prescriptions.length && <label>Prescription decision<select value={prescriptionDecision} onChange={event => setPrescriptionDecision(event.target.value as ReviewDecision)}>
+          <option value="discard">Discard prescription draft</option><option value="approve">Approve prescription draft</option>
+        </select></label>}
+        <button className="button primary compact" disabled={status.busy || (isApprovingPrescription && missing)}>
+          {status.busy ? 'Saving review…' : 'Save review'}
+        </button>
+      </div>
     </Panel>
   </form>
 }
 
-function Scribe({config,visit,onApproved}: {config: Config;visit: Visit;onApproved: () => void}) {
+function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
+  config: Config; visit: Visit; onApproved: () => void; toolbarSlot: HTMLDivElement | null; reviewSlot: HTMLDivElement | null
+}) {
   const [transcript,setTranscript] = useState('')
   const [rawTranscript,setRawTranscript] = useState('')
   const [draft,setDraft] = useState<Draft>()
@@ -110,6 +124,10 @@ function Scribe({config,visit,onApproved}: {config: Config;visit: Visit;onApprov
       window.clearInterval(timer.current)
     }
   },[])
+
+  useEffect(() => {
+    if (draft && reviewSlot) reviewSlot.scrollIntoView({behavior:'smooth',block:'start'})
+  },[draft,reviewSlot])
 
   async function stopRecording() {
     const active = recorder.current
@@ -168,56 +186,69 @@ function Scribe({config,visit,onApproved}: {config: Config;visit: Visit;onApprov
     }
   }
 
+  const toolbar = <div className="button-row voice-controls" aria-label="Recording controls">
+    <button type="button" className={`button compact ${recording ? 'recording' : 'subtle'}`}
+      disabled={(!voiceUsable && !recording) || !!working || !!draft} onClick={() => void (recording ? stopRecording() : startRecording())}>
+      <span className="record-dot" aria-hidden="true"/> {recording ? `Stop recording · 0:${String(seconds).padStart(2,'0')}` : 'Start recording'}
+    </button>
+    <button type="button" className="button compact text-button" disabled={recording || !!working || !!draft}
+      onClick={() => {setTranscript(demoTranscript); setRawTranscript(demoTranscript); setCompleted(''); setError(''); document.getElementById('scribe')?.scrollIntoView({behavior:'smooth',block:'start'})}}>Use sample</button>
+    <button type="button" className="button primary compact" disabled={!transcript.trim() || recording || !!working || !!draft}
+      onClick={() => void generate()}>{working || 'Draft note'}</button>
+  </div>
+
+  const review = draft && <StructuredReview key={draft.id} draft={draft} onReviewed={() => {
+    setDraft(undefined)
+    setTranscript('')
+    setRawTranscript('')
+    setCompleted('Review recorded.')
+    onApproved()
+  }}/>
+
   return <div className="stack" id="scribe">
     <Panel title="Visit scribe" action={<Badge tone="info">Doctor review</Badge>}>
-      <p className="section-description">Dictate the current visit, or paste a recap. Review the draft before it becomes part of the record.</p>
-      <div className="button-row voice-controls">
-        <button type="button" className={`button ${recording ? 'recording' : 'subtle'}`} disabled={(!voiceUsable && !recording) || !!working || !!draft} onClick={() => void (recording ? stopRecording() : startRecording())}>
-          <span className="record-dot" aria-hidden="true"/> {recording ? `Stop recording · 0:${String(seconds).padStart(2,'0')}` : 'Start recording'}
-        </button>
-        <button type="button" className="button text-button" disabled={recording || !!working || !!draft}
-          onClick={() => { setTranscript(demoTranscript); setRawTranscript(demoTranscript); setCompleted(''); setError('') }}>Use sample</button>
-      </div>
-      {!voiceUsable && <p className="inline-note">{voiceConfigured ? 'Microphone capture requires a supported browser and HTTPS.' : 'Microphone transcription is available when AWS Transcribe is configured.'} You can paste or use the sample here.</p>}
-      <label className="stack-label">Current transcript<textarea rows={7} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={!!working || !!draft} placeholder="History, findings, assessment, plan and follow-up…"/></label>
-      {rawTranscript && <details className="disclosure"><summary>Original transcript</summary><p className="transcript-text">{rawTranscript}</p></details>}
+      {toolbarSlot ? createPortal(toolbar,toolbarSlot) : toolbar}
+      {!voiceUsable && <p className="inline-note">{voiceConfigured ? 'Microphone capture requires a supported browser and HTTPS.' : 'Paste a recap or try the sample. Transcribe enables recording.'}</p>}
+      <label className="stack-label">Current transcript<textarea rows={4} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={!!working || !!draft} placeholder="History, findings, assessment and plan…"/></label>
+      {rawTranscript && rawTranscript !== transcript && <details className="disclosure"><summary>Original transcript</summary><p className="transcript-text">{rawTranscript}</p></details>}
       <Status error={error} success={completed}/>
-      <div className="button-row review-controls">
-        <button className="button primary" type="button" disabled={!transcript.trim() || recording || !!working || !!draft} onClick={() => void generate()}>{working || 'Draft note'}</button>
-      </div>
     </Panel>
-    {draft && <StructuredReview key={draft.id} draft={draft} onReviewed={() => {
-      setDraft(undefined)
-      setTranscript('')
-      setRawTranscript('')
-      setCompleted('Review recorded.')
-      onApproved()
-    }}/>}
+    {review && (reviewSlot ? createPortal(review,reviewSlot) : review)}
   </div>
 }
 
-export function DoctorWorkspace({config,detail,visit,onApproved}: {config:Config;detail:PatientDetail;visit:Visit;onApproved:()=>void}) {
-  const [tab,setTab] = useState<'visit'|'history'>('visit')
+export function DoctorWorkspace({config,detail,visit,onApproved,toolbarSlot,onSelectVisit}: {
+  config:Config; detail:PatientDetail; visit:Visit; onApproved:()=>void; toolbarSlot:HTMLDivElement|null; onSelectVisit:(id:string)=>void
+}) {
+  const [history,setHistory] = useState(false)
   const [brief,setBrief] = useState<Brief>()
   const [sourceId,setSourceId] = useState('')
+  const [reviewSlot,setReviewSlot] = useState<HTMLDivElement|null>(null)
   const status = useDialogStatus()
   const visitReports = detail.reports.filter(item => item.visitId === visit.id)
-  const earlier = sortVisits(detail.visits)
-  const currentIndex = earlier.findIndex(item => item.id === visit.id)
-  const precedingVisits = currentIndex >= 0 ? earlier.slice(currentIndex + 1) : []
-  const earlierIds = new Set(precedingVisits.map(item => item.id))
+  const visits = sortVisits(detail.visits)
+  const currentIndex = visits.findIndex(item => item.id === visit.id)
+  const preceding = currentIndex >= 0 ? visits.slice(currentIndex + 1) : []
+  const earlierIds = new Set(preceding.map(item => item.id))
   const lastNote = [...detail.notes].filter(item => earlierIds.has(item.visitId)).sort((a,b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''))[0]
-  const previousPrescriptionVisit = precedingVisits.find(item =>
-    detail.prescriptions.some(prescription => prescription.visitId === item.id))
-  const lastPrescriptions = previousPrescriptionVisit
-    ? detail.prescriptions.filter(item => item.visitId === previousPrescriptionVisit.id)
-    : []
+  const previousPrescriptionVisit = preceding.find(item => detail.prescriptions.some(prescription => prescription.visitId === item.id))
+  const lastPrescriptions = previousPrescriptionVisit ? detail.prescriptions.filter(item => item.visitId === previousPrescriptionVisit.id) : []
   const currentNotes = detail.notes.filter(item => item.visitId === visit.id)
   const currentPrescriptions = detail.prescriptions.filter(item => item.visitId === visit.id)
 
   useEffect(() => {
-    if (tab === 'history' && sourceId) document.getElementById('source-' + sourceId)?.scrollIntoView({behavior:'smooth',block:'start'})
-  },[tab,sourceId])
+    if (history && sourceId) document.getElementById(sourceId)?.scrollIntoView({behavior:'smooth',block:'start'})
+  },[history,sourceId])
+
+  useEffect(() => {
+    if (!config.autoHistorySummary) return
+    let active = true
+    status.setBusy(true)
+    requests.brief(visit.id).then(value => {if (active) setBrief(value)})
+      .catch(error => {if (active) status.setError(errorMessage(error))})
+      .finally(() => {if (active) status.setBusy(false)})
+    return () => {active = false}
+  },[config.autoHistorySummary,visit.id])
 
   async function makeBrief() {
     status.setBusy(true)
@@ -227,54 +258,69 @@ export function DoctorWorkspace({config,detail,visit,onApproved}: {config:Config
     finally { status.setBusy(false) }
   }
 
-  return <div className="stack">
-    <nav className="tabs" aria-label="Patient record">
-      <button type="button" className={tab === 'visit' ? 'active' : ''} aria-pressed={tab === 'visit'} onClick={() => setTab('visit')}>Visit workspace</button>
-      <button type="button" className={tab === 'history' ? 'active' : ''} aria-pressed={tab === 'history'} onClick={() => {setSourceId('');setTab('history')}}>Full history</button>
-    </nav>
-    <div hidden={tab !== 'visit'}>
-      <div className="doctor-grid">
-        <div className="stack">
-          <Panel title="Current results" action={<Badge>{displayDate(visit.date)}</Badge>}>
-            <ReportCards reports={visitReports} templates={config.templates}/>
-          </Panel>
-          <Panel title="Previous approved visit">
-            {lastNote ? <NoteCard note={lastNote} title="Last approved note"/> : <Empty>No earlier approved note recorded.</Empty>}
-            {previousPrescriptionVisit && <details className="disclosure">
-              <summary>Previous prescription</summary>
-              <p className="inline-note">Visit on {displayDate(previousPrescriptionVisit.date)}</p>
-              <PrescriptionList items={lastPrescriptions}/>
-            </details>}
-          </Panel>
-          <Panel title="Pre-visit briefing" action={<button className="button compact subtle" type="button" disabled={status.busy} onClick={() => void makeBrief()}>{status.busy ? 'Generating…' : brief ? 'Refresh' : 'Generate'}</button>}>
-            <Status error={status.error}/>
-            {brief ? <><Badge tone="info">{brief.provider}</Badge>
-              {brief.items.length ? <ul className="brief-list">{brief.items.map((item,index) => <li key={item.sourceId + index}>
-                <p>{item.text}</p><button type="button" className="text-link" onClick={() => {setSourceId(item.sourceId);setTab('history')}}>View source ↗</button>
-              </li>)}</ul> : <Empty>No approved sources for this visit yet.</Empty>}
-            </> : <Empty>Generate a briefing from this patient’s previous note and results.</Empty>}
-          </Panel>
-        </div>
-        <div className="stack">
-          <Scribe config={config} visit={visit} onApproved={onApproved}/>
-          {(currentNotes.length > 0 || currentPrescriptions.length > 0) && <Panel title="Approved on this visit">
-            <div className="stack">{currentNotes.map(note => <NoteCard key={note.id} note={note}/>)}{currentPrescriptions.length > 0 && <PrescriptionList items={currentPrescriptions}/>}</div>
-          </Panel>}
-        </div>
+  function revealSource(id:string) {
+    if (history && sourceId === id) document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'})
+    setSourceId(id)
+    setHistory(true)
+  }
+
+  const historyToggle = <button type="button" className="button compact subtle history-toggle" aria-expanded={history} aria-controls="inline-visit-history"
+    onClick={() => {if (history) {setHistory(false);setSourceId('')} else revealSource('inline-visit-history')}}>{history ? 'Hide previous history' : 'See previous history'}</button>
+
+  return <div className="doctor-workspace stack">
+    <div className="doctor-grid">
+      <div className="stack">
+        <Panel title="Patient history summary" action={<div className="button-row compact-actions">
+          {brief && <Badge tone="info">{brief.provider === 'bedrock' ? 'AI-selected sources' : brief.provider}</Badge>}
+          <button className="button compact subtle" type="button" disabled={status.busy} onClick={() => void makeBrief()}>
+            {status.busy ? 'Loading…' : brief ? 'Refresh summary' : 'Generate summary'}
+          </button>
+        </div>}>
+          <Status error={status.error}/>
+          {brief?.items.length ? <ul className="brief-list">{brief.items.map((item,index) =>
+            <li key={item.sourceId}><span>{item.text}</span>{' '}
+              <button type="button" className="citation" aria-label={`View source ${index + 1} · ${item.label}`}
+                onClick={() => revealSource('source-' + item.sourceId)}>
+                [{index + 1}] {item.label} · {displayDate(item.date)}
+              </button>
+            </li>
+          )}</ul> : <Empty>{status.busy ? 'Retrieving the approved history…' : 'No approved sources to summarize for this visit.'}</Empty>}
+        </Panel>
+        <Panel title="Current results" action={<Badge>{displayDate(visit.date)}</Badge>}>
+          <ReportCards reports={visitReports} templates={config.templates} attachments={detail.attachments} compact/>
+        </Panel>
+      </div>
+      <div className="stack">
+        <Scribe config={config} visit={visit} onApproved={onApproved} toolbarSlot={toolbarSlot} reviewSlot={reviewSlot}/>
+        {(lastNote || previousPrescriptionVisit) && <Panel title="Previous visit">
+          {lastNote && <div className="summary-line">
+            <strong>Last approved note</strong><span>{displayDate(lastNote.date)}</span>
+            <button type="button" className="text-link" onClick={() => revealSource('source-' + lastNote.id)}>Read note below</button>
+          </div>}
+          {!!lastPrescriptions.length && <details className="disclosure"><summary>Previous prescription · {displayDate(previousPrescriptionVisit?.date)}</summary><PrescriptionList items={lastPrescriptions}/></details>}
+        </Panel>}
+        {(currentNotes.length > 0 || currentPrescriptions.length > 0) && <Panel title="Approved on this visit">
+          <div className="stack">{currentNotes.map(note => <NoteCard key={note.id} note={note}/>)}{currentPrescriptions.length > 0 && <PrescriptionList items={currentPrescriptions}/>}</div>
+        </Panel>}
       </div>
     </div>
-    {tab === 'history' && <div className="stack">
-      <Suspense fallback={<Panel title="Measurement trends"><Empty>Loading chart…</Empty></Panel>}><TrendPanel detail={detail} templates={config.templates}/></Suspense>
+    <div className="review-slot" ref={setReviewSlot}/>
+    {toolbarSlot ? createPortal(historyToggle,toolbarSlot) : historyToggle}
+    {history && <div id="inline-visit-history" className="stack">
       <Panel title="Visit history">
-        {!detail.visits.length ? <Empty>No visit history.</Empty> : <div className="timeline">
-          {sortVisits(detail.visits).map(item => <section className="timeline-entry" key={item.id} id={`source-${item.id}`}>
-            <header><h3>{item.reason}</h3><span>{displayDate(item.date)}</span></header>
+        <div className="timeline">{visits.map(item =>
+          <section className="timeline-entry" key={item.id} id={`source-${item.id}`}>
+            <header><h3>{item.reason}</h3><div className="button-row compact-actions">
+              <span>{displayDate(item.date)}</span>
+              {item.id === visit.id ? <Badge>Selected visit</Badge> : <button type="button" className="button compact text-button" onClick={() => onSelectVisit(item.id)}>Open visit workspace</button>}
+            </div></header>
             {detail.notes.filter(note => note.visitId === item.id).map(note => <NoteCard key={note.id} note={note} linkable/>)}
-            <PrescriptionList linkable items={detail.prescriptions.filter(prescription => prescription.visitId === item.id)}/>
-            <ReportCards reports={detail.reports.filter(report => report.visitId === item.id)} templates={config.templates} linkable/>
-          </section>)}
-        </div>}
+            {detail.prescriptions.some(prescription => prescription.visitId === item.id) && <PrescriptionList linkable items={detail.prescriptions.filter(prescription => prescription.visitId === item.id)}/>}
+            <ReportCards reports={detail.reports.filter(report => report.visitId === item.id)} templates={config.templates} attachments={detail.attachments} linkable/>
+          </section>
+        )}</div>
       </Panel>
+      <Suspense fallback={<Panel title="Measurement trends"><Empty>Loading chart…</Empty></Panel>}><TrendPanel detail={detail} templates={config.templates}/></Suspense>
     </div>}
   </div>
 }

@@ -16,6 +16,8 @@ Open <http://127.0.0.1:4173>. Pick a demo role to fill its sign-in form. The loc
 
 This managed workspace stores Git metadata in `.git-metadata`. Use `git --git-dir=.git-metadata status` to inspect it. A regular checkout uses standard Git commands.
 
+The doctor workspace includes fictional report images, dated source citations, inline visit history, and editable draft tables. The Lab Assistant can try mock extraction on a seeded report. Set the NVIDIA extraction mode in `.env` to read supported image uploads with the configured model.
+
 The local mode includes a sample recap and a typed-transcript path, deterministic draft generation, and persisted records. AWS mode adds microphone transcription and Bedrock drafting.
 
 ## Try one follow-up
@@ -42,10 +44,10 @@ GitHub Actions runs static and type checks, tests, browser smoke, dependency aud
 
 ## AWS
 
-See [infrastructure](infra/) for account setup, deployment parameters and the live smoke procedure. The stack uses API Gateway, Lambda, DynamoDB, private S3 and CloudFront. Bedrock and Transcribe are configurable.
+See [AWS and NVIDIA configuration](docs/aws-configuration.md) for account setup, keys, and provider parameters, and [the infrastructure runbook](infra/README.md) for deployment and live smoke checks. The stack uses API Gateway, Lambda, DynamoDB, private S3 and CloudFront. Bedrock and Transcribe are configurable.
 
 ## Design and decisions
 
 - [Architecture](docs/architecture.md) · [Sequence](docs/sequence.md) · [Class diagram](docs/class.md) · [Workflow](docs/flow.md)
 - [Report fields and range policy](docs/reports.md) · [Prompt and retrieval rules](docs/prompts.md) · [API](docs/api.md)
-- [Implementation tasks](docs/tasks/README.md) · [Validation record](docs/validation.md)
+- [Implementation tasks](docs/tasks/README.md) · [Validation record](docs/validation.md) · [Changelog](CHANGELOG.md)

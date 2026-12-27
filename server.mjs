@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {createApp} from './backend/app.mjs'
 import {loadConfig} from './backend/config.mjs'
 import {createLocalAdapters} from './backend/local.mjs'
+import {createNvidiaExtractor} from './backend/nvidia.mjs'
 
 const port = Number(process.env.PORT || 4173)
 const host = process.env.HOST || '127.0.0.1'
@@ -12,7 +13,7 @@ const dataDir = process.env.DATA_DIR || '.local-data'
 const assets = fileURLToPath(new URL('./dist', import.meta.url))
 const config = loadConfig(process.env)
 const adapters = await createLocalAdapters({dataDir})
-const handle = createApp({...adapters, config})
+const handle = createApp({...adapters, providers:{...adapters.providers, extractReport:createNvidiaExtractor()}, config})
 const mime = new Map([
   ['.html','text/html; charset=utf-8'], ['.js','text/javascript; charset=utf-8'],
   ['.css','text/css; charset=utf-8'], ['.json','application/json; charset=utf-8'],
