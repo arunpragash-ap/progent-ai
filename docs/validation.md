@@ -6,9 +6,9 @@
 |---|---|
 | Dependency lock | Clean offline install from cached packages, with Linux and macOS build-tool variants recorded in the lock |
 | Builds | JavaScript syntax, TypeScript, production frontend bundle and Node server syntax passed |
-| Automated tests | 33 passed covering sessions, role boundaries, workspace isolation, local and AWS adapters, lab forms, attachments, evidence checks, spoken prescription amounts, wording suggestions and atomic review |
+| Automated tests | 35 passed covering sessions, role boundaries, workspace isolation, local and AWS adapters, lab forms, attachments, evidence checks, spoken prescription amounts, wording suggestions and atomic draft replacement and review |
 | Browser workflow | Chromium exercised all four roles, patient and visit creation, dynamic lab entry and attachment round trip, dictation draft edits, independent prescription disposition, cited inline history, prescription-grid edits, sticky controls, report image preview and mobile width |
-| Speech boundary | Chromium produced PCM from a synthetic microphone and passed it through the application to a mocked transcription provider |
+| Speech boundary | Chromium produced PCM from a synthetic microphone and passed two recordings through a mocked transcription provider. Each recording populated the draft automatically, and the second preserved doctor-edited fields and a manually added medication. |
 | AWS and CI configuration | ECS CloudFormation and workflow YAML parsed. Runtime tests verify durable session access across task replacement and the configurable request limiter. DynamoDB, S3, Bedrock, Transcribe, API Gateway, and NVIDIA adapter tests passed with injected clients. |
 
 The desktop doctor screens were reviewed in Chromium. The live HTTPS smoke script can run against a configured deployment. See the [deployment and verification instructions](../infra/README.md).

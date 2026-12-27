@@ -7,10 +7,13 @@ const sectionAliases = new Map([
 ])
 const spokenSections = [
   ['followUp', /^(?:follow[ -]up|return|recheck)\s/i],
-  ['findings', /^(?:clinic |today(?:'s|’s)? )?(?:blood pressure|bp\b|pulse|heart rate|temperature|on (?:exam|examination)\b)/i],
+  ['assessment', /^(?:(?:my|the) assessment is|impression is)\b/i],
+  ['plan', /^(?:(?:my|the) plan is|do not (?:start|restart))\b/i],
+  ['findings', /^(?:(?:her|his|their) )?(?:clinic |today(?:'s|’s)? )?(?:blood pressure|bp\b|pulse|heart rate|temperature|on (?:exam|examination)\b)/i],
   ['history', /^(?:the patient|patient|she|he|they) (?:reports? taking|takes?|previously took|is taking)\b/i],
   ['symptoms', /^(?:no\s+(?:chest pain|dizziness|breathlessness|headache)\b|(?:the patient|patient|she|he|they) (?:reports?|den(?:y|ies)|complains? of|feels?)\b)/i],
 ]
+const spokenTransitions = /(?:^|[\s,;])((?:(?:the patient|patient|she|he|they) (?:reports?|denies|complains? of|previously took|takes?|is taking)|(?:(?:her|his|their) )?(?:(?:clinic|today(?:['’]s)?) )?(?:blood pressure|bp|pulse|heart rate|temperature) (?:today|was|is)|on (?:exam|examination)|no (?:chest pain|dizziness|breathlessness|headache)|(?:(?:my|the) assessment is|impression is)|(?:my|the) plan is|(?:for )?today(?:['’]s|s) prescription|do not (?:start|restart)|(?:follow[ -]up|return|recheck) (?:in|on|after|with)))\b/gi
 const units = new Map([
   ['mg', 'mg'], ['milligram', 'mg'], ['milligrams', 'mg'], ['mcg', 'mcg'], ['microgram', 'mcg'],
   ['micrograms', 'mcg'], ['g', 'g'], ['gram', 'g'], ['grams', 'g'], ['ml', 'mL'],
@@ -57,11 +60,24 @@ function prescriptionClauses(text) {
   return clauses.length > 1 && clauses.every(clause => dosePattern.test(clause) && !uncertainty.test(clause)) ? clauses : [text]
 }
 
+function spokenLines(transcript) {
+  return transcript.split(/\n+|(?<=[.!?])\s+/).flatMap(sentence => {
+    if (/^[a-z -]+:\s+/i.test(sentence)) return [sentence]
+    const cuts = [0]
+    for (const match of sentence.matchAll(spokenTransitions)) {
+      const at = match.index + match[0].indexOf(match[1])
+      if (!at || (/^no\s/i.test(match[1]) && /\b(?:reports?|denies|and|with|without)\s*$/i.test(sentence.slice(0,at)))) continue
+      cuts.push(at)
+    }
+    return cuts.map((start,index) => sentence.slice(start,cuts[index + 1]))
+  })
+}
+
 export function localDraft(transcript) {
   const note = Object.fromEntries(noteFields.map(field => [field, '']))
   const prescriptions = []
   const warnings = new Set()
-  for (const raw of transcript.split(/\n+|(?<=[.!?])\s+/)) {
+  for (const raw of spokenLines(transcript)) {
     const line = raw.trim()
     if (!line) continue
     const order = line.match(todayOrder) ?? line.match(orderLead)

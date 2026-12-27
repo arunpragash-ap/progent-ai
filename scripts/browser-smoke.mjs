@@ -11,7 +11,8 @@ import {createLocalAdapters} from '../backend/local.mjs'
 
 const directory = await mkdtemp(join(tmpdir(), 'rounds-browser-'))
 const inProcess = process.env.ROUNDS_IN_PROCESS === '1'
-const recap = 'History: The fictional patient brought a home blood pressure log.\nSymptoms: No chest pain.\nFindings: Blood pressure was recorded.\nAssessment: Hypertension follow-up.\nPlan: Review the log at the next visit.\nFor today’s prescription, prescribe Demo medication A five milligrams oral once daily for fourteen days.'
+const recap = 'The fictional patient brought a home blood pressure log. No chest pain. Blood pressure today is 140 over 90. My assessment is hypertension follow-up. The plan is to review the log at the next visit. For today’s prescription, prescribe Demo medication A five milligrams oral once daily for fourteen days.'
+const secondClip = 'The patient reports mild dizziness. Pulse today is 78. For today’s prescription, prescribe Demo medication B ten milligrams oral once daily for fourteen days. The plan is to bring the home log. Follow up in four weeks.'
 let base = process.env.ROUNDS_BROWSER_URL
 let instance
 let browser
@@ -34,13 +35,14 @@ async function startServer() {
 
 async function routeInProcess(context) {
   const {store, providers} = await createLocalAdapters({dataDir:directory})
+  let recordedClips = 0
   const handle = createApp({
     store,
     providers:{
       ...providers,
       transcribe({pcm}) {
         assert.ok(pcm.length >= 8_000 && pcm.length % 2 === 0, 'valid recorded PCM reached speech adapter')
-        return {transcript:recap}
+        return {transcript:recordedClips++ === 0 ? recap : secondClip}
       },
     },
     config:loadConfig({SPEECH_PROVIDER:'aws-transcribe'}),
@@ -194,6 +196,13 @@ try {
   await page.getByText('4.1', {exact:false}).first().waitFor()
   const transcript = page.getByLabel('Current transcript')
   if (inProcess) {
+    await page.getByRole('button',{name:'Use sample',exact:true}).click()
+    const sampleMedication = page.getByLabel('Medication for item 1')
+    await sampleMedication.waitFor()
+    assert.equal(await sampleMedication.inputValue(),'Demo medication A')
+    assert.equal(await page.getByLabel('Symptoms',{exact:true}).inputValue(),'The patient denies dizziness and chest pain.')
+    await page.getByLabel('Note decision').selectOption('discard')
+    await page.getByRole('button',{name:'Save review',exact:true}).click()
     await transcript.fill('Symptoms: No chest pain.')
     await page.getByRole('button',{name:'Draft note',exact:true}).click()
     const manualMedication = page.getByRole('textbox',{name:'Medication for item 1'})
@@ -207,16 +216,39 @@ try {
       throw new Error(await page.locator('#scribe').innerText(), {cause:error})
     })
     await page.waitForFunction(expected => document.querySelector('#scribe textarea')?.value === expected, recap)
+    const firstDose = page.getByLabel('Dose for item 1')
+    await firstDose.fill('7 mg')
+    await page.getByLabel('Plan',{exact:true}).fill('Review the log at the next fictional follow-up.')
+    await page.getByRole('button',{name:'Add medication',exact:true}).click()
+    await page.getByLabel('Medication for item 2').fill('Fictional manual entry')
+    await page.getByLabel('Dose for item 2').fill('1 mg')
+    await page.getByLabel('Route for item 2').fill('oral')
+    await page.getByLabel('Frequency for item 2').fill('once daily')
     await transcript.fill(recap.replace('brought', 'reviewed'))
     await page.getByText('Original transcript', {exact:true}).waitFor()
+    assert.equal(await page.getByRole('button',{name:'Save review',exact:true}).isEnabled(),false)
+    await page.getByRole('button',{name:'Start recording',exact:true}).click()
+    await page.getByRole('button',{name:/Stop recording.*0:01/}).click()
+    const additionalMedication = page.getByLabel('Medication for item 3')
+    await additionalMedication.waitFor()
+    assert.equal(await additionalMedication.inputValue(),'Demo medication B')
+    assert.equal(await page.getByLabel('Medication for item 2').inputValue(),'Fictional manual entry')
+    assert.equal(await firstDose.inputValue(),'7 mg')
+    assert.equal(await page.getByLabel('Plan',{exact:true}).inputValue(),'Review the log at the next fictional follow-up.\nThe plan is to bring the home log.')
+    assert.equal(await transcript.inputValue(),`${recap.replace('brought','reviewed')}\n${secondClip}`)
   } else {
     await transcript.fill(recap)
+    await page.getByRole('button', {name:'Draft note',exact:true}).click()
   }
-  await page.getByRole('button', {name:'Draft note',exact:true}).click()
   await page.getByLabel('Note decision').selectOption('approve')
-  assert.equal(await page.getByLabel('Symptoms',{exact:true}).inputValue(),'No chest pain.')
-  assert.equal(await page.getByLabel('Findings',{exact:true}).inputValue(),'Blood pressure was recorded.')
-  await page.getByLabel('Plan',{exact:true}).fill('Review the log at the next fictional follow-up.')
+  assert.match(await page.getByLabel('Symptoms',{exact:true}).inputValue(),/No chest pain/i)
+  assert.match(await page.getByLabel('Findings',{exact:true}).inputValue(),/Blood pressure today is 140 over 90/i)
+  if (inProcess) {
+    assert.match(await page.getByLabel('Symptoms',{exact:true}).inputValue(),/mild dizziness/i)
+    assert.match(await page.getByLabel('Findings',{exact:true}).inputValue(),/Pulse today is 78/i)
+    assert.equal(await page.getByLabel('Follow-up',{exact:true}).inputValue(),'Follow up in four weeks.')
+  }
+  if (!inProcess) await page.getByLabel('Plan',{exact:true}).fill('Review the log at the next fictional follow-up.')
   assert.equal(await page.getByLabel('Medication for item 1').inputValue(),'Demo medication A')
   await page.getByLabel('Dose for item 1').fill('7 mg')
   await page.getByLabel('Prescription decision').selectOption('approve')
@@ -234,9 +266,10 @@ try {
     await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT.replace(/\.png$/i, '-visit.png'), fullPage:true})
   }
   await page.getByRole('button', {name:'See previous history',exact:true}).click()
-  await page.locator('.timeline').getByText('Review the log at the next fictional follow-up.', {exact:true}).waitFor()
+  await page.locator('.timeline').getByText(/Review the log at the next fictional follow-up\./).waitFor()
   const after = await call(`/api/patients/${patient.id}`)
-  assert.equal(after.prescriptions[0].dose, '7 mg')
+  assert.equal(after.prescriptions.find(item => item.medication === 'Demo medication A')?.dose, '7 mg')
+  if (inProcess) assert.equal(after.prescriptions.length,3)
   await page.getByRole('heading', {name:'Measurement trends'}).waitFor()
   await page.getByRole('button', {name:'Open new visit',exact:true}).click()
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0,10)
@@ -246,7 +279,7 @@ try {
   await page.getByText('Last approved note',{exact:true}).waitFor()
   if (!config.autoHistorySummary) await page.getByRole('button', {name:'Generate summary',exact:true}).click()
   await page.getByRole('button', {name:/View source .*Approved visit note/}).first().click()
-  await page.locator('.timeline').getByText('Review the log at the next fictional follow-up.', {exact:true}).waitFor()
+  await page.locator('.timeline').getByText(/Review the log at the next fictional follow-up\./).waitFor()
   if (process.env.ROUNDS_BROWSER_SCREENSHOT) {
     await page.screenshot({path:process.env.ROUNDS_BROWSER_SCREENSHOT, fullPage:true})
   }
@@ -271,8 +304,9 @@ try {
   }
   if (inProcess) {
     assert.ok(audit.events.some(event => event.action === 'transcription.completed'))
-    assert.equal(generation.details.rawTranscript, recap)
+    assert.equal(generation.details.rawTranscript, `${recap}\n${secondClip}`)
     assert.ok(generation.details.transcript.includes('reviewed'))
+    assert.ok(generation.details.replacesDraftId)
   }
   assert.deepEqual(errors, [])
   console.log('Browser smoke passed for all four roles, report upload, note review, next-visit briefing, and mobile layout.')

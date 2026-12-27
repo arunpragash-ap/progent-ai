@@ -105,6 +105,13 @@ function optionalId(value, label) {
   return value
 }
 
+function pendingVisitDraft(state, draftId, visitId) {
+  const draft = state.drafts.find(item => item.id === draftId && item.visitId === visitId)
+  if (!draft) fail(404, 'Draft could not be found for this visit.')
+  if (draft.status !== 'pending') fail(409, 'This draft has already been reviewed or replaced.')
+  return draft
+}
+
 function audit(state, role, action, details, target = {}) {
   state.events.unshift({
     id: randomUUID(), at: timestamp(), role, action,
@@ -674,6 +681,8 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
         const input = await body(request)
         const transcript = string(input.transcript, 6_000, 'Transcript', true)
         const rawTranscript = string(input.rawTranscript ?? transcript, 7_000, 'Original transcript')
+        const replacesDraftId = optionalId(input.replacesDraftId, 'draft ID')
+        if (replacesDraftId) pendingVisitDraft(access.state, replacesDraftId, visitId)
         let result
         const started = Date.now()
         let failure
@@ -692,12 +701,17 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
         const draft = {
           id: randomUUID(), ...target, rawTranscript, transcript, ...result, status: 'pending',
           createdAt: timestamp(), durationMs: Date.now() - started,
-          sourceIds: context.map(item => item.sourceId),
+          sourceIds: context.map(item => item.sourceId), replacesDraftId,
         }
         await change(access, state => {
+          if (replacesDraftId) {
+            const previous = pendingVisitDraft(state, replacesDraftId, visitId)
+            previous.status = 'superseded'
+            previous.supersededBy = draft.id
+          }
           state.drafts.push(draft)
           audit(state, access.role, 'draft.generated', {draftId: draft.id, ...result, rawTranscript, transcript,
-            durationMs: draft.durationMs, sourceIds: draft.sourceIds, failure}, target)
+            durationMs: draft.durationMs, sourceIds: draft.sourceIds, failure, replacesDraftId}, target)
         })
         return json({draft}, 201)
       }
@@ -735,7 +749,7 @@ export function createApp({store, providers = {}, config = loadConfig()} = {}) {
       }
       const result = await change(access, state => {
         const draft = lookup(state.drafts, review[1], 'Draft')
-        if (draft.status !== 'pending') fail(409, 'This draft has already been reviewed.')
+        if (draft.status !== 'pending') fail(409, 'This draft has already been reviewed or replaced.')
         const visit = lookup(state.visits, draft.visitId, 'Visit')
         const target = {patientId: draft.patientId, visitId: draft.visitId}
         const reviewedAt = timestamp()

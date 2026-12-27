@@ -4,59 +4,57 @@ import {createPortal} from 'react-dom'
 import {requests,errorMessage} from './api'
 import {audioSupported,beginAudio,recordingLimit} from './audio'
 import {Badge,Empty,NoteCard,Panel,PrescriptionList,ReportCards,Status,displayDate,sortVisits,useDialogStatus} from './components'
-import {blankPrescription,noteLabels,prescriptionLabels} from './types'
-import type {Brief,Config,Draft,NoteFields,PatientDetail,PrescriptionFields,ReviewDecision,Visit,WordingSuggestion} from './types'
+import {noteLabels,prescriptionLabels} from './types'
+import type {Brief,Config,NoteFields,PatientDetail,PrescriptionFields,ReviewDecision,Visit,WordingSuggestion} from './types'
+import {blankMedication,editVisitDraft} from './visit-draft'
+import type {VisitDraft} from './visit-draft'
 
 const TrendPanel = lazy(() => import('./trend'))
 
 const demoTranscript = [
-  'History: Here for a scheduled blood pressure follow-up.',
-  'Symptoms: No dizziness or chest pain today.',
-  'Findings: Blood pressure readings were reviewed at this visit.',
-  'Assessment: Hypertension follow-up.',
-  'Plan: Review the pending lab result when it is available.',
-  'Prescription: Demo medication A 5 mg oral once daily for 14 days.',
-  'Follow-up: Bring the blood pressure log to the next visit.',
-].join('\n')
+  'The patient returns for a scheduled hypertension review.',
+  'The patient denies dizziness and chest pain.',
+  'Blood pressure today is 140 over 90.',
+  'My assessment is a scheduled hypertension follow-up.',
+  'The plan is to review the pending lab result.',
+  'For today’s prescription, prescribe Demo medication A five milligrams by mouth once daily for fourteen days.',
+  'Follow up in four weeks and bring the blood pressure log.',
+].join(' ')
 
-function StructuredReview({draft,regenerating,onCorrect,onReviewed}: {
-  draft: Draft; regenerating: boolean; onCorrect: (suggestion: WordingSuggestion) => void; onReviewed: () => void
+function StructuredReview({review,busy,stale,saving,error,onEdit,onCorrect,onReview}: {
+  review: VisitDraft; busy: boolean; stale: boolean; saving: boolean; error: string
+  onEdit: (update: (current: VisitDraft) => VisitDraft) => void
+  onCorrect: (suggestion: WordingSuggestion) => void
+  onReview: (noteDecision: ReviewDecision, prescriptionDecision: ReviewDecision) => void
 }) {
-  const [note,setNote] = useState(draft.note)
-  const [prescriptions,setPrescriptions] = useState(draft.prescriptions.length ? draft.prescriptions : [{...blankPrescription}])
+  const {draft,note,medications} = review
   const [noteDecision,setNoteDecision] = useState<ReviewDecision>('approve')
-  const [prescriptionDecision,setPrescriptionDecision] = useState<ReviewDecision>('discard')
-  const status = useDialogStatus()
-  const missing = prescriptions.some(item => !item.medication.trim() || !item.dose.trim() || !item.route.trim() || !item.frequency.trim())
-  const isApprovingPrescription = prescriptionDecision === 'approve' && prescriptions.length > 0
+  const [prescriptionChoice,setPrescriptionChoice] = useState<{draftId:string;value:ReviewDecision}>()
+  const manualId = useRef(0)
+  const prescriptionDecision = prescriptionChoice?.draftId === draft.id ? prescriptionChoice.value : 'discard'
+  const missing = medications.some(({fields}) => !fields.medication.trim() || !fields.dose.trim() || !fields.route.trim() || !fields.frequency.trim())
+  const isApprovingPrescription = prescriptionDecision === 'approve' && medications.length > 0
+  const tooMany = medications.length > 12
+  const cannotSave = busy || stale || (isApprovingPrescription && (missing || tooMany))
 
-  function editPrescription(index: number, key: keyof PrescriptionFields, value: string) {
-    setPrescriptions(previous => previous.map((item, position) => position === index ? {...item,[key]:value} : item))
+  function editPrescription(rowId: string, key: keyof PrescriptionFields, value: string) {
+    onEdit(previous => ({...previous,medications:previous.medications.map(row =>
+      row.id === rowId ? {...row,fields:{...row.fields,[key]:value}} : row)}))
   }
 
-  async function review(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (regenerating || (isApprovingPrescription && missing)) return
-    status.reset()
-    status.setBusy(true)
-    try {
-      await requests.review(draft.id,noteDecision,isApprovingPrescription ? 'approve' : 'discard',note,prescriptions)
-      onReviewed()
-    } catch (error) {
-      status.setError(errorMessage(error))
-    } finally {
-      status.setBusy(false)
-    }
+    if (!cannotSave) onReview(noteDecision,isApprovingPrescription ? 'approve' : 'discard')
   }
 
-  return <form className="review-form stack" onSubmit={review}>
+  return <form className="review-form stack" onSubmit={submit}>
     <Panel title="Review draft" action={<Badge tone="info">{draft.provider}</Badge>}>
       {!!draft.warnings?.length && <aside className="notice notice-warning"><strong>Review needed</strong><ul>{draft.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul></aside>}
       {!!draft.corrections?.length && <details className="disclosure" open>
         <summary>Suggested wording</summary>
         <ul className="plain-list">{draft.corrections.map(suggestion => <li className="wording-suggestion" key={suggestion.source}>
           <span><s>{suggestion.source}</s> → <strong>{suggestion.replacement}</strong></span>
-          <button type="button" className="button subtle compact" disabled={status.busy || regenerating}
+          <button type="button" className="button subtle compact" disabled={busy || stale}
             onClick={() => onCorrect(suggestion)}>Use wording and redraft</button>
         </li>)}</ul>
       </details>}
@@ -64,46 +62,56 @@ function StructuredReview({draft,regenerating,onCorrect,onReviewed}: {
         <table className="data-table edit-note-table">
           <tbody>{Object.entries(noteLabels).map(([key,label]) => <tr key={key}>
             <th scope="row"><label htmlFor={`review-${key}`}>{label}</label></th>
-            <td><textarea id={`review-${key}`} rows={1} value={note[key as keyof NoteFields] || ''}
-              disabled={regenerating} onChange={event => setNote({...note,[key]:event.target.value})}/></td>
+            <td><textarea id={`review-${key}`} rows={1} maxLength={1600} value={note[key as keyof NoteFields] || ''}
+              disabled={busy} onChange={event => {
+                const value = event.target.value
+                onEdit(previous => ({...previous,note:{...previous.note,[key]:value}}))
+              }}/></td>
           </tr>)}</tbody>
         </table>
       </div>
     </Panel>
     <Panel title="Prescription draft" action={<button type="button" className="button subtle compact"
-      disabled={regenerating || prescriptions.length >= 12}
-      onClick={() => setPrescriptions(previous => [...previous,{...blankPrescription}])}>Add medication</button>}>
+      disabled={busy || medications.length >= 12}
+      onClick={() => {
+        const row = blankMedication(`manual-${++manualId.current}`)
+        onEdit(previous => ({...previous,medications:[...previous.medications,row]}))
+      }}>Add medication</button>}>
       {!draft.prescriptions.length && <p className="inline-note">No prescription was captured. Enter a medication below if needed.</p>}
       <div className="table-scroll">
         <table className="data-table edit-prescription-table">
           <thead><tr>{Object.values(prescriptionLabels).map(label => <th key={label} scope="col">{label}</th>)}
             <th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{prescriptions.map((item,index) => <tr key={index}>
+          <tbody>{medications.map(({id,fields:item,generated},index) => <tr key={id}>
             {Object.entries(prescriptionLabels).map(([key,label]) => {
               const field = key as keyof typeof prescriptionLabels
               const required = ['medication','dose','route','frequency'].includes(field)
               return <td key={key}><input aria-label={`${label} for item ${index + 1}`}
                 aria-invalid={required && !item[field].trim() ? true : undefined}
                 placeholder={required ? 'Verify' : undefined} required={isApprovingPrescription && required}
-                disabled={regenerating} value={item[field]} onChange={event => editPrescription(index,field,event.target.value)}/></td>
+                disabled={busy} value={item[field]} onChange={event => editPrescription(id,field,event.target.value)}/></td>
             })}
             <td>{item.source ? <details className="rx-evidence"><summary>Transcript</summary><p>{item.source}</p></details> : '—'}</td>
-            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`} disabled={regenerating}
-              onClick={() => setPrescriptions(previous => previous.filter((_,position) => position !== index))}>Remove</button></td>
+            <td><button type="button" className="button compact text-button" aria-label={`Remove medication ${index + 1}`} disabled={busy}
+              onClick={() => onEdit(previous => ({...previous,medications:previous.medications.filter(row => row.id !== id),
+                removed:generated ? [...previous.removed,generated] : previous.removed}))}>Remove</button></td>
           </tr>)}</tbody>
         </table>
       </div>
       {isApprovingPrescription && missing && <p className="inline-note">Confirm missing medication, dose, route, or frequency before approval.</p>}
-      <Status error={status.error}/>
+      {isApprovingPrescription && tooMany && <p className="inline-note">Remove rows until there are at most 12 medications.</p>}
+      {stale && <p className="inline-note">Update the draft with the current transcript before saving.</p>}
+      <Status error={error}/>
       <div className="review-actions">
-        <label>Note decision<select value={noteDecision} onChange={event => setNoteDecision(event.target.value as ReviewDecision)}>
+        <label>Note decision<select value={noteDecision} disabled={busy} onChange={event => setNoteDecision(event.target.value as ReviewDecision)}>
           <option value="approve">Approve note</option><option value="discard">Discard note</option>
         </select></label>
-        {!!prescriptions.length && <label>Prescription decision<select value={prescriptionDecision} onChange={event => setPrescriptionDecision(event.target.value as ReviewDecision)}>
+        {!!medications.length && <label>Prescription decision<select value={prescriptionDecision} disabled={busy}
+          onChange={event => setPrescriptionChoice({draftId:draft.id,value:event.target.value as ReviewDecision})}>
           <option value="discard">Discard prescription draft</option><option value="approve">Approve prescription draft</option>
         </select></label>}
-        <button className="button primary compact" disabled={status.busy || regenerating || (isApprovingPrescription && missing)}>
-          {status.busy ? 'Saving review…' : 'Save review'}
+        <button className="button primary compact" disabled={cannotSave}>
+          {saving ? 'Saving review…' : 'Save review'}
         </button>
       </div>
     </Panel>
@@ -115,11 +123,12 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
 }) {
   const [transcript,setTranscript] = useState('')
   const [rawTranscript,setRawTranscript] = useState('')
-  const [draft,setDraft] = useState<Draft>()
+  const [review,setReview] = useState<VisitDraft>()
   const [recording,setRecording] = useState(false)
   const [seconds,setSeconds] = useState(0)
   const [working,setWorking] = useState('')
   const [error,setError] = useState('')
+  const [reviewError,setReviewError] = useState('')
   const [completed,setCompleted] = useState('')
   const recorder = useRef<Awaited<ReturnType<typeof beginAudio>> | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -127,6 +136,8 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
   const voiceConfigured = /^(aws|aws[- ]transcribe|transcribe|amazon[- ]transcribe)$/i.test(config.speechProvider)
   const voiceUsable = voiceConfigured && audioSupported()
   const maxSeconds = recordingLimit(config.limits.audioBytes)
+  const reviewReady = !!review
+  const stale = !!review && review.draft.transcript !== transcript.trim()
 
   useEffect(() => {
     mounted.current = true
@@ -138,8 +149,21 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
   },[])
 
   useEffect(() => {
-    if (draft && reviewSlot) reviewSlot.scrollIntoView({behavior:'smooth',block:'start'})
-  },[draft,reviewSlot])
+    if (reviewReady && reviewSlot) reviewSlot.scrollIntoView({behavior:'smooth',block:'start'})
+  },[reviewReady,reviewSlot])
+
+  async function prepareDraft(original: string, current: string) {
+    const normalizedOriginal = original.trim()
+    const normalizedCurrent = current.trim()
+    const previousOriginal = review?.draft.rawTranscript
+    const appended = previousOriginal && normalizedOriginal.startsWith(`${previousOriginal}\n`)
+      ? normalizedOriginal.slice(previousOriginal.length + 1) : ''
+    setRawTranscript(normalizedOriginal)
+    setTranscript(normalizedCurrent)
+    setWorking('Preparing draft…')
+    const {draft} = await requests.draft(visit.id,normalizedOriginal,normalizedCurrent,review?.draft.id)
+    if (mounted.current) setReview(previous => editVisitDraft(draft,previous,appended))
+  }
 
   async function stopRecording() {
     const active = recorder.current
@@ -148,13 +172,17 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
     window.clearInterval(timer.current)
     setRecording(false)
     setWorking('Transcribing…')
+    setError('')
+    setReviewError('')
+    setCompleted('')
     try {
       const result = await requests.transcribe(visit.id,await active.finish())
-      if (!result.transcript.trim()) throw new Error('No speech was recognised. Try a shorter recap or paste the transcript.')
-      if (mounted.current) {
-        setRawTranscript(previous => [previous,result.transcript].filter(Boolean).join('\n'))
-        setTranscript(previous => [previous,result.transcript].filter(Boolean).join('\n'))
-      }
+      const clip = result.transcript.trim()
+      if (!clip) throw new Error('No speech was recognised. Try a shorter recap or paste the transcript.')
+      if (!mounted.current) return
+      const original = [rawTranscript || transcript,clip].filter(Boolean).join('\n')
+      const current = [transcript,clip].filter(Boolean).join('\n')
+      await prepareDraft(original,current)
     } catch (error) {
       if (mounted.current) setError(errorMessage(error))
     } finally {
@@ -184,22 +212,12 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
     }
   }
 
-  async function generate(suggestion?: WordingSuggestion) {
+  async function generate(original: string, current: string) {
     setError('')
+    setReviewError('')
     setCompleted('')
-    setWorking('Preparing draft…')
     try {
-      const original = rawTranscript || transcript
-      const edited = suggestion ? transcript.replace(suggestion.source, () => suggestion.replacement) : transcript
-      if (suggestion && draft) {
-        await requests.review(draft.id,'discard','discard',draft.note,[])
-        if (!mounted.current) return
-        setDraft(undefined)
-        setRawTranscript(original)
-        setTranscript(edited)
-      }
-      const result = await requests.draft(visit.id,original,edited)
-      if (mounted.current) setDraft(result.draft)
+      await prepareDraft(original,current)
     } catch (error) {
       if (mounted.current) setError(errorMessage(error))
     } finally {
@@ -207,35 +225,51 @@ function Scribe({config,visit,onApproved,toolbarSlot,reviewSlot}: {
     }
   }
 
+  async function saveReview(noteDecision: ReviewDecision, prescriptionDecision: ReviewDecision) {
+    if (!review || recording || working || stale) return
+    setReviewError('')
+    setWorking('Saving review…')
+    try {
+      await requests.review(review.draft.id,noteDecision,prescriptionDecision,review.note,review.medications.map(row => row.fields))
+      if (!mounted.current) return
+      setReview(undefined)
+      setTranscript('')
+      setRawTranscript('')
+      setCompleted('Review recorded.')
+      onApproved()
+    } catch (error) {
+      if (mounted.current) setReviewError(errorMessage(error))
+    } finally {
+      if (mounted.current) setWorking('')
+    }
+  }
+
   const toolbar = <div className="button-row voice-controls" aria-label="Recording controls">
     <button type="button" className={`button compact ${recording ? 'recording' : 'subtle'}`}
-      disabled={(!voiceUsable && !recording) || !!working || !!draft} onClick={() => void (recording ? stopRecording() : startRecording())}>
+      disabled={(!voiceUsable && !recording) || !!working} onClick={() => void (recording ? stopRecording() : startRecording())}>
       <span className="record-dot" aria-hidden="true"/> {recording ? `Stop recording · 0:${String(seconds).padStart(2,'0')}` : 'Start recording'}
     </button>
-    <button type="button" className="button compact text-button" disabled={recording || !!working || !!draft}
-      onClick={() => {setTranscript(demoTranscript); setRawTranscript(demoTranscript); setCompleted(''); setError(''); document.getElementById('scribe')?.scrollIntoView({behavior:'smooth',block:'start'})}}>Use sample</button>
-    <button type="button" className="button primary compact" disabled={!transcript.trim() || recording || !!working || !!draft}
-      onClick={() => void generate()}>{working || 'Draft note'}</button>
+    <button type="button" className="button compact text-button" disabled={recording || !!working || !!review}
+      onClick={() => void generate(demoTranscript,demoTranscript)}>Use sample</button>
+    <button type="button" className="button primary compact" disabled={!transcript.trim() || recording || !!working}
+      onClick={() => void generate(rawTranscript || transcript,transcript)}>{working || (review ? 'Update draft' : 'Draft note')}</button>
   </div>
 
-  const review = draft && <StructuredReview key={draft.id} draft={draft} regenerating={!!working}
-    onCorrect={suggestion => void generate(suggestion)} onReviewed={() => {
-    setDraft(undefined)
-    setTranscript('')
-    setRawTranscript('')
-    setCompleted('Review recorded.')
-    onApproved()
-  }}/>
+  const editor = review && <StructuredReview review={review} busy={recording || !!working} stale={stale}
+    saving={working === 'Saving review…'} error={reviewError}
+    onEdit={update => setReview(previous => previous && update(previous))}
+    onCorrect={suggestion => void generate(rawTranscript || transcript,transcript.replace(suggestion.source,() => suggestion.replacement))}
+    onReview={(noteDecision,prescriptionDecision) => void saveReview(noteDecision,prescriptionDecision)}/>
 
   return <div className="stack" id="scribe">
     <Panel title="Visit scribe" action={<Badge tone="info">Doctor review</Badge>}>
       {toolbarSlot ? createPortal(toolbar,toolbarSlot) : toolbar}
       {!voiceUsable && <p className="inline-note">{voiceConfigured ? 'Microphone capture requires a supported browser and HTTPS.' : 'Paste a recap or try the sample. Transcribe enables recording.'}</p>}
-      <label className="stack-label">Current transcript<textarea rows={4} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={!!working || !!draft} placeholder="History, symptoms, findings, assessment and plan…"/></label>
+      <label className="stack-label">Current transcript<textarea rows={4} maxLength={6000} value={transcript} onChange={event => setTranscript(event.target.value)} disabled={recording || !!working} placeholder="History, symptoms, findings, assessment and plan…"/></label>
       {rawTranscript && rawTranscript !== transcript && <details className="disclosure"><summary>Original transcript</summary><p className="transcript-text">{rawTranscript}</p></details>}
       <Status error={error} success={completed}/>
     </Panel>
-    {review && (reviewSlot ? createPortal(review,reviewSlot) : review)}
+    {editor && (reviewSlot ? createPortal(editor,reviewSlot) : editor)}
   </div>
 }
 

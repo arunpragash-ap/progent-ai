@@ -24,7 +24,7 @@ The local mode includes a sample recap and a typed-transcript path, deterministi
 
 1. Sign in as Admin. Open a seeded fictional patient or register one and create a visit.
 2. Switch to Lab Assistant in the same browser. Select the patient and visit and save a report. Attach a fictional PDF or image if needed.
-3. Switch to Doctor. Open the visit, review the result and existing history, and load the sample recap or paste your own. Generate a note and review any prescription items independently before saving.
+3. Switch to Doctor. Open the visit and review the result and history. Use the sample or record a recap to populate the editable note and prescription fields below the transcript. You can also paste a recap and click **Draft note**. A second recording appends to the current draft. Review note and prescription items independently before saving.
 4. Switch to Developer. Find the transcript, draft, and review decision in the audit view.
 5. Open another visit for the same patient to see approved history and measurement trends.
 

@@ -2,6 +2,7 @@
 
 ## 2026-12-27
 
+- Populate the visit fields and prescription table automatically after recording or loading the sample. Appending a recording updates the draft and preserves clinician edits and manual medication rows.
 - Split Symptoms from Findings in visit notes. Recognize explicit spoken prescriptions and clear spoken dose quantities in the local formatter. Keep a manual medication row available when extraction returns none, and show Bedrock wording suggestions for confirmation before redrafting.
 - Enabled optional Amazon Transcribe for local previews with file storage and an existing AWS CLI profile.
 - Added a local NVIDIA credential check against the fictional lipid report. The checker distinguishes service unavailability from authentication errors.

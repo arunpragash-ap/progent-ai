@@ -277,6 +277,43 @@ test('wording suggestions leave the draft unchanged and exclude unsupported or d
   assert.equal(payload.draft.prescriptions[0].dose,'5 mg')
 })
 
+test('an unpunctuated spoken recap maps findings, symptoms, orders and follow-up', async t => {
+  const {client} = await harness(t)
+  const browser = client()
+  const {visit} = await register(browser)
+  await browser.logIn('doctor')
+  const transcript = 'this is a follow up for hypertension blood pressure today is one forty over ninety no chest pain for today’s prescription prescribe Demo medication A five milligrams by mouth once daily for thirty days she previously took Demo medication B but it was stopped do not restart it follow up in four weeks'
+  const {status,payload} = await browser.call(`/api/visits/${visit.id}/drafts`,{method:'POST',data:{transcript}})
+  assert.equal(status,201)
+  assert.equal(payload.draft.note.symptoms,'no chest pain')
+  assert.equal(payload.draft.note.findings,'blood pressure today is one forty over ninety')
+  assert.equal(payload.draft.note.followUp,'follow up in four weeks')
+  assert.match(payload.draft.note.history,/previously took Demo medication B/)
+  assert.deepEqual(payload.draft.prescriptions.map(item => [item.medication,item.dose,item.duration]),[['Demo medication A','5 mg','30 days']])
+})
+
+test('a refreshed same-visit draft replaces its pending version atomically', async t => {
+  const {client} = await harness(t)
+  const browser = client()
+  const {visit} = await register(browser)
+  const {visit:otherVisit} = await register(browser,'Other fictional patient')
+  await browser.logIn('doctor')
+  const path = `/api/visits/${visit.id}/drafts`
+  const original = (await browser.call(path,{method:'POST',data:{transcript:'Symptoms: No chest pain.'}})).payload.draft
+  const data = {transcript:'Symptoms: No chest pain.\nFindings: Pulse was recorded.',replacesDraftId:original.id}
+  const foreign = await browser.call(`/api/visits/${otherVisit.id}/drafts`,{method:'POST',data})
+  assert.equal(foreign.status,404)
+  const replacements = await Promise.all([browser.call(path,{method:'POST',data}),browser.call(path,{method:'POST',data})])
+  assert.deepEqual(replacements.map(result => result.status).sort(),[201,409])
+  const next = replacements.find(result => result.status === 201).payload.draft
+  const review = {noteDecision:'approve',prescriptionDecision:'discard',note:next.note,prescriptions:[]}
+  const oldReview = await browser.call(`/api/drafts/${original.id}/review`,{method:'POST',data:review})
+  const newReview = await browser.call(`/api/drafts/${next.id}/review`,{method:'POST',data:review})
+  assert.equal(oldReview.status,409)
+  assert.equal(newReview.status,200)
+  assert.equal(newReview.payload.note.findings,'Pulse was recorded.')
+})
+
 test('an explicit spoken dose can fill an incomplete model row using its transcript source', async t => {
   const source = 'Demo tablet five milligrams by mouth once daily.'
   const {client} = await harness(t,{providers:{

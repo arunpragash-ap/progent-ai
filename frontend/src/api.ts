@@ -44,8 +44,8 @@ export const requests = {
   transcribe: (visitId: string, audioBase64: string) =>
     api<{transcript: string}>('visits/' + key(visitId) + '/transcribe', 'POST', {audioBase64}),
   brief: (visitId: string) => api<Brief>('visits/' + key(visitId) + '/brief', 'POST'),
-  draft: (visitId: string, rawTranscript: string, transcript: string) =>
-    api<{draft: Draft}>('visits/' + key(visitId) + '/drafts', 'POST', {rawTranscript, transcript}),
+  draft: (visitId: string, rawTranscript: string, transcript: string, replacesDraftId?: string) =>
+    api<{draft: Draft}>('visits/' + key(visitId) + '/drafts', 'POST', {rawTranscript, transcript, replacesDraftId}),
   review: (draftId: string, noteDecision: ReviewDecision, prescriptionDecision: ReviewDecision, note: NoteFields, prescriptions: PrescriptionFields[]) =>
     api<{draft: Draft}>('drafts/' + key(draftId) + '/review', 'POST', {noteDecision, prescriptionDecision, note, prescriptions}),
   audit: () => api<{events: AuditEvent[]}>('audit'),
